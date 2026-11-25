@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  OTA 操作台。分五张卡，按操作顺序自上而下（卡片标题不带序号）：
+  OTA 操作台。卡片自上而下：
 
+    推送设置     顶栏齿轮展开：允许降级 / 仅推包 / 免按键 OTA
     选择升级包   SAF 选包 + 六项检查自检（不过就禁推）
     连接仪表     Tab：Wi-Fi Direct 扫描 / 手动指定 IP
-    车机信息     设备名·组主地址·本机角色·通道状态（一眼看清连上了没）
-    推送与刷写   进度 + 开始OTA流程 + 「传完自动触发刷写」开关
+    车机信息     设备名·组主地址·本机角色·通道状态
+    推送与刷写   进度 + 默认 10086 推送（不可达时提示改走 10950）+ 拉日志
     运行日志     带时间戳，可复制
 
-  ★ 刷写有变砖风险，且不可逆：包不自洽会在刷到一半时中断，主机起不来。
-    车机只提示最前面那道 MD5SUM*，其余几项失败时仪表毫无信息（进度条停住、不报错）。
-    ⇒ 六项检查必须在手机上跑完才允许推送。这是刷自制固件唯一的护栏。
+  ★ 刷写不可逆：包不自洽会半刷变砖；车机只报最前面那道 MD5SUM*，
+    其余失败无提示 ⇒ 六项检查必须在手机上跑完才允许推送。
 
   ★ 图标一律用项目原有或 material 库内置的，不自制矢量图。
 -->
@@ -52,6 +52,12 @@
                     android:layout_weight="1" />
 
                 <ImageButton
+                    android:id="@+id/btn_ota_settings"
+                    style="@style/TopIconButton"
+                    android:contentDescription="推送设置"
+                    android:src="@drawable/ic_transition_push" />
+
+                <ImageButton
                     android:id="@+id/btn_bluetooth"
                     style="@style/TopIconButton"
                     android:contentDescription="系统设置（蓝牙/WLAN）"
@@ -73,7 +79,7 @@
             <TextView
                 android:id="@+id/tv_subtitle"
                 style="@style/ParamHelp"
-                android:text="p2pTool · 车机 P2P 通道（实测唯一可用写包通道）" />
+                android:text="10086 默认 · 10950 免按键 · AE5/AE5i/AE4/AE7" />
 
             <!-- ==================== 风险警告 ==================== -->
             <LinearLayout
@@ -111,11 +117,12 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingMultiplier="1.25"
-                        android:text="① 请确认仪表已经进入 OTA Update（否则写不进去）\n② 升级包直接推给仪表并触发底层刷写。包不自洽会在刷到一半时中断，导致主机起不来、整块仪表报废\n③ 请确认电量 ≥25%、车辆已停车、升级包来源可靠，且传输全程供电稳定"
+                        android:text="① 10086 通道需仪表先进入 OTA Update 模式\n② 刷写不可逆：电量≥25%、非充电、非 Ready\n③ 包不自洽会半刷变砖，六项检查是唯一护栏"
                         android:textColor="@color/warn_body"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
+
 
             <!-- ==================== ① 选择升级包 ==================== -->
             <com.google.android.material.card.MaterialCardView
@@ -530,148 +537,15 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
-                <!-- 「传完自动触发刷写」开关：默认关（先只把 OTA 包送到车机） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_inspect"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
+                <!-- 三个推送开关（允许降级 / 仅推包 / 免按键 OTA）在顶栏「推送设置」里 -->
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="传完自动触发刷写"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tv_autoflash_hint"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="关闭：仅推送 OTA 包到车机，不触发刷写"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/sw_autoflash"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp" />
-                </LinearLayout>
-
-                <!-- 「允许降级推送」开关：默认关。socket_l 通道里车机版本高于包内目标时拒推，
-                     打开后才放行（如 AE7 Pro 高版本 → SW.1.00.48 原厂包降级） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_inspect"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="允许降级推送"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="车机版本高于包内版本时仍推送（如 AE7 Pro → 1.00.48）"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/sw_downgrade"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp" />
-                </LinearLayout>
-
-                <!-- 「免按键 OTA」开关（官方 10950 协议，AE5/AE5i/AE4/AE7 全车系——
-                     系统平台一致）：打开=守候 10950，连上即自动推完整官方序列；关闭=取消守候。
-                     是否真刷写随「传完自动触发刷写」开关（docs/107、docs/108 实证） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_inspect"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="免按键 OTA（官方协议 · 全车系）"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="打开：守候 10950 连上即推（AE5/AE5i/AE4/AE7）；关闭=取消。是否刷写随「传完自动触发刷写」"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/sw_official_push"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:lineSpacingMultiplier="1.2"
-                    android:text="★ 官方 App 同款 10950 协议：cmd7 复位→START→进度→PREPARE→DATA 64KiB→END→心跳等校验→回 ack→U-Boot。★ 全程无需按键/OTA Update 窗口/投屏。★ AE5/AE5i/AE4/AE7 全车系支持（系统平台一致）；先「扫描仪表」连上 P2P 组再打开开关。★ 刷写不可逆：确认电量≥25%、P 档、静止。"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="10sp" />
-
-                <!-- p2pTool 通道：OTA Update 模式下真正能写包，与 10950 免按键同级 -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_p2ptool_watch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:enabled="false"
-                    android:text="OTA Update 窗口通道（10086 · 连上即自动推）"
+                    android:text="推送（默认 10086 · OTA Update 窗口）"
                     app:icon="@drawable/ic_flash" />
 
                 <com.google.android.material.button.MaterialButton
@@ -683,31 +557,9 @@
                     android:text="拉取车机日志（LOG · 只读，不推包不刷写）"
                     app:icon="@drawable/ic_analytics" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:lineSpacingMultiplier="1.2"
-                    android:text="★ LOG 只发 3 字节，只读回传 log_service.tar。★ 这是判定刷写为何没发生的唯一手段：车机校验失败只在自己的日志里写，手机侧永远看不到。推包后先点它，再看里面 totalFileSize / recv file size / checksum 三行。"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="10sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:lineSpacingMultiplier="1.2"
-                    android:text="★ 写包由仪表 OTA Update 窗口拉起的 p2pTool 服务完成；该窗口常驻时服务随之常开，无需手动触发。收裸 GEMINI_PACK.BIN + 3 字节命令，经 ioctl 触发刷写。"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="10sp" />
-
-                <!-- socket_l（10950）通道已移除：
-     该通道的 bind+listen 只在车机 OTAModule::initial() 里创建，
-     OTA Update 模式下实测恒为拒绝连接（Ghidra 实证 + 真车反复验证），从未真正可用。
-     已验证可用的唯一写包通道是 p2pTool，见上方按钮。
-     原「补发结束帧」「补 ack」两个 socket_l 专属补救按钮已一并移除。 -->
+                <!-- 刷写没发生时：点「拉取车机日志」，查 log_service.tar 里 totalFileSize /
+                     recv file size / checksum。socket_l（10950 旧帧）通道已移除：OTA Update
+                     模式下恒拒连，从未真正可用。 -->
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

@@ -1,3 +1,24 @@
+## 5.2.18 (vc165) — 2026-11-25
+
+### OTA 推送设置收进二级页 + 10086 默认与 10950 兜底弹窗
+
+- **设置入口从页内卡片改为独立二级页 `OtaSettingsActivity`**（m02767：与其他二级页
+  风格一致，支持预测式返回手势）：推送页顶栏齿轮（ic_transition_push）进入；
+  「允许降级 / 仅推包 / 免按键 OTA」三个 MaterialSwitch 落 prefs 持久化
+  （`OtaSettings.java`，默认 SharedPreferences，默认值：降级关、仅推包开、免按键关）；
+  页内 card_settings 卡片整体删除，OtaFragment 不再持有任何开关 View。
+  免按键开关 on=校验已持久化的选包（路径在+六项过+文件存在+去重）后起 10950 守候，
+  off=cancelWatch+stopService；回到推送页 onResume 重挂 sink 续流日志。
+- **选包状态持久化**：inspectPicked / startWatchRemote / verify-remote 三处把
+  `picked_path + picked_ok` 写进 prefs，设置页据此判断能否起免按键守候。
+- **默认推送 10086**（m02624）：免按键 OTA 不再默认在线，按需从设置页打开；
+  10086 守候失败（连续 3 次推包失败 / 5 分钟超时）两处死路点新增**兜底弹窗**
+  `offerOfficialFallback`——「保持 10086（我去进 OTA Update 模式）」或
+  「改走 10950 免按键」（直接接 startOfficialPush，沿用同一次选包与门控）。
+- OtaFragment 三开关引用全部换成 `OtaSettings.autoFlash/allowDowngrade` 读取；
+  startWatchPush 弹窗文案精简（删 11 行 10950 取证墙）。
+  构建验证：debug + release 均 BUILD SUCCESSFUL（speedhunter-v5.2.18.apk）。**未实车**。
+
 ## 5.2.17 (vc164) — 2026-11-25
 
 ### 10950/10086 同级 + AE7 门控改「固件内置 + 母包血缘」

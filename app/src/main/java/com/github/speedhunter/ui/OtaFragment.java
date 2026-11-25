@@ -67,14 +67,12 @@ public final class OtaFragment extends BaseTabFragment
     private TextView tvWifi;
     private TextView tvP2pStatus;
     private TextView tvLinkHelp;
-    private TextView tvAutoflashHint;
+
     private TextView tvSubtitle;
     private com.google.android.material.progressindicator.LinearProgressIndicator pb;
     private View btnPick, btnSha256, btnOpenWifi, btnDiag;
     /** 守候即推按钮 —— 连上仪表后自动等服务 OPEN 并推包（主通道的一键形态）。 */
     private View btnP2pToolWatch;
-    /** 免按键 OTA 开关（官方 10950 协议 · 全车系）：打开=守候即推，关闭=取消守候。 */
-    private com.google.android.material.materialswitch.MaterialSwitch swOfficialPush;
     /** 10086 LOG 只读取证按钮 —— 判定「刷写为何没发生」的唯一手段。 */
     private View btnP2pToolLog;
     private com.google.android.material.button.MaterialButton btnP2pScan, btnP2pDisconnect;
@@ -86,9 +84,6 @@ public final class OtaFragment extends BaseTabFragment
     private View boxP2p, boxManual;
     private LinearLayout boxPeers, boxCarInfo;
     private com.google.android.material.tabs.TabLayout tabLink;
-    private com.google.android.material.materialswitch.MaterialSwitch swAutoflash;
-    /** 允许降级推送（socket_l 通道降级门放行开关；p2pTool 通道无此门）。 */
-    private com.google.android.material.materialswitch.MaterialSwitch swDowngrade;
 
     private CarP2p carP2p;
     private P2pAccess p2pAccess;
@@ -129,7 +124,6 @@ public final class OtaFragment extends BaseTabFragment
         tvWifi = root.findViewById(R.id.tv_wifi);
         tvP2pStatus = root.findViewById(R.id.tv_p2p_status);
         tvLinkHelp = root.findViewById(R.id.tv_link_help);
-        tvAutoflashHint = root.findViewById(R.id.tv_autoflash_hint);
         tvSubtitle = root.findViewById(R.id.tv_subtitle);
         pb = root.findViewById(R.id.pb_ota);
         btnPick = root.findViewById(R.id.btn_pick);
@@ -137,7 +131,6 @@ public final class OtaFragment extends BaseTabFragment
         btnOpenWifi = root.findViewById(R.id.btn_open_wifi);
         btnDiag = root.findViewById(R.id.btn_diag);
         btnP2pToolWatch = root.findViewById(R.id.btn_p2ptool_watch);
-        swOfficialPush = root.findViewById(R.id.sw_official_push);
         btnP2pToolLog = root.findViewById(R.id.btn_p2ptool_log);
         btnP2pScan = root.findViewById(R.id.btn_p2p_scan);
         btnP2pDisconnect = root.findViewById(R.id.btn_p2p_disconnect);
@@ -147,8 +140,9 @@ public final class OtaFragment extends BaseTabFragment
         boxPeers = root.findViewById(R.id.box_peers);
         boxCarInfo = root.findViewById(R.id.box_carinfo);
         tabLink = root.findViewById(R.id.tab_link);
-        swAutoflash = root.findViewById(R.id.sw_autoflash);
-        swDowngrade = root.findViewById(R.id.sw_downgrade);
+        root.findViewById(R.id.btn_ota_settings).setOnClickListener(v ->
+                startActivity(new android.content.Intent(requireContext(),
+                        com.github.speedhunter.ui.OtaSettingsActivity.class)));
 
         probeActive = OtaPushService.isProbeRunning();
         if (probeActive) {
@@ -211,32 +205,13 @@ public final class OtaFragment extends BaseTabFragment
             updateP2pButtons();
         });
 
-        // ④ 推送与刷写 —— 免按键 OTA 开关（官方协议 · 全车系）+ p2pTool（OTA Update 窗口）
-        if (swOfficialPush != null) {
-            // 只响应手指操作：代码 setChecked 的状态同步不触发业务
-            swOfficialPush.setOnCheckedChangeListener((b, on) -> {
-                if (!b.isPressed()) {
-                    return;
-                }
-                if (on) {
-                    startOfficialPushIfReady();
-                } else if (busy) {
-                    stopOfficialPush();
-                }
-            });
-        }
+        // ④ 推送与刷写 —— 三个开关在 OtaSettingsActivity 二级页；本页只留 p2pTool（OTA Update 窗口）
         if (btnP2pToolWatch != null) {
             btnP2pToolWatch.setOnClickListener(v -> confirmP2pToolWatchPush());
         }
         if (btnP2pToolLog != null) {
             btnP2pToolLog.setOnClickListener(v -> p2pToolLog());
         }
-        swAutoflash.setOnCheckedChangeListener((b, on) -> {
-            tvAutoflashHint.setText(on
-                    ? "开启：传完自动触发刷写（不可逆）"
-                    : "关闭：仅推送 OTA 包到车机，不触发刷写");
-            append((on ? "已开启" : "已关闭") + "「传完自动触发刷写」");
-        });
 
         initCarP2p();
 
@@ -604,6 +579,8 @@ public final class OtaFragment extends BaseTabFragment
             main.post(() -> {
                 picked = f;
                 pickedInfo = info;
+                OtaSettings.persistPicked(requireContext(), f.getAbsolutePath(),
+                        info.pushable());
                 tvPkg.setText(String.format("%s  (%d 字节)", f.getName(), f.length()));
                 tvPkgInspect.setText(info.summary());
                 append("=== 自检结论 ===\n" + info.summary());
@@ -629,6 +606,8 @@ public final class OtaFragment extends BaseTabFragment
                     OtaSocketPusher.inspectPackage(pkg, line -> append("  " + line));
             main.post(() -> {
                 pickedInfo = info;
+                OtaSettings.persistPicked(requireContext(), pkg.getAbsolutePath(),
+                        info.pushable());
                 append("=== 包自检 ===\n" + info.summary());
                 if (info.pushable()) {
                     startWatchPush(pkg, info);
@@ -691,6 +670,9 @@ public final class OtaFragment extends BaseTabFragment
             main.post(() -> {
                 setBusy(false);
                 pickedInfo = info;
+                // 持久化给设置页（免按键开关打开时据此校验）
+                OtaSettings.persistPicked(requireContext(), f.getAbsolutePath(),
+                        info.pushable());
                 StringBuilder sb = new StringBuilder();
                 sb.append(info.gradeLabel()).append('\n');
                 if (info.verify != null) {
@@ -721,10 +703,6 @@ public final class OtaFragment extends BaseTabFragment
     private void refreshPushButtons() {
         boolean hasPkg = picked != null && pickedInfo != null;
         boolean ok = hasPkg && pickedInfo.pushable() && !busy;
-        if (swOfficialPush != null) {
-            // 可开启=自检通过且空闲；守候/推送中保持可操作，供用户拨回关闭取消
-            swOfficialPush.setEnabled(ok || (busy && swOfficialPush.isChecked()));
-        }
         if (btnP2pToolWatch != null) {
             btnP2pToolWatch.setEnabled(ok && !busy);
         }
@@ -802,59 +780,22 @@ public final class OtaFragment extends BaseTabFragment
             return;
         }
         final String host = carHost();
-        final boolean flash = swAutoflash != null && swAutoflash.isChecked();
+        final boolean flash = OtaSettings.autoFlash(requireContext());
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
                 .setTitle("开始OTA流程 确认")
-                .setMessage("通道：p2pTool\n"
+                .setMessage("通道：10086（OTA Update 窗口）\n"
                         + "地址：自动用组主地址（默认 " + host + "）\n"
                         + "包名：" + pkg.getName() + "\n"
-                        + "格式：裸 GEMINI_PACK.BIN（会先从 zip 解出内层）\n"
-                        + "流程：确保 P2P 连上仪表 → 等服务就绪 → 自动推包\n\n"
                         + (flash
-                        ? "★ 推送完成后会发送 3 字节 OTA ⇒ 车机校验后**真正触发刷写**，"
-                        + "不可逆。确认电量≥25%、非充电、非 Ready。"
-                        : "当前「传完自动触发刷写」= 关 ⇒ 只把包写进车机，"
-                        + "不发送 OTA、不会刷写。"))
+                        ? "★ 传完自动触发刷写，不可逆。电量≥25%、非充电、非 Ready。"
+                        : "「仅推包」= 开：只把包写进车机，不刷写。"))
                 .setNegativeButton("取消", null)
                 .setPositiveButton(flash ? "确认刷写" : "只送包",
                         (d, w) -> doP2pToolWatchPush(pkg, host, flash))
                 .show();
     }
 
-    // ==================== 免按键 OTA 开关（10950 官方协议 · 全车系） ====================
-
-    /** 开关拨到「开」：校验包与六项检查，通过即进守候（守候中再拨回=取消）。 */
-    private void startOfficialPushIfReady() {
-        final File pkg = picked;
-        final OtaSocketPusher.PkgInfo info = pickedInfo;
-        if (pkg == null || info == null) {
-            append("还没选包 / 自检没跑完 —— 先「选择文件」并等六项检查完成");
-            swOfficialPush.setChecked(false);
-            return;
-        }
-        if (!info.pushable()) {
-            append("✖ 六项检查没过，禁止推包（会半刷变砖）");
-            append(info.summary());
-            swOfficialPush.setChecked(false);
-            return;
-        }
-        if (busy) {
-            append("已有推送/守候在进行 —— 先关闭或等它结束");
-            swOfficialPush.setChecked(false);
-            return;
-        }
-        startOfficialPush(pkg);
-    }
-
-    /** 开关拨回「关」：取消免按键守候（已进入传包/心跳阶段则不能打断，等本轮回调结束）。 */
-    private void stopOfficialPush() {
-        append("=== 免按键守候已取消（开关关闭）===");
-        append("若已进入传包/心跳阶段则本次不可打断，等推送回调结束后再操作");
-        OtaOfficialPusher.cancelWatch();
-        OtaPushService.stop(requireContext());
-        setBusy(false);
-        tvStatus.setText("免按键守候已取消");
-    }
+    // ==================== 免按键 OTA（10950 官方协议 · 全车系） ====================
 
     /**
      * 免按键守候即推：持续探测 10950，一连上就在同一连接里跑完整官方序列
@@ -862,12 +803,12 @@ public final class OtaFragment extends BaseTabFragment
      * P2P 未建组时自动接手扫描。
      */
     private void startOfficialPush(final File pkg) {
-        append("=== 免按键官方协议推送 " + pkg.getName() + " (" + pkg.length() + "B) ===");
-        append("「传完自动触发刷写」=" + (swAutoflash.isChecked() ? "开（会真的刷写）" : "关（仅送包）"));
-        if (swAutoflash.isChecked()) {
-            append("★ 刷写不可逆：校验请求一到就回 ack ⇒ 车机进 U-Boot —— 确认电量≥25%、P 档、静止");
+        append("=== 免按键推送 " + pkg.getName() + " (" + pkg.length() + "B) ===");
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        append("「仅推包」=" + (flash ? "关（传完触发刷写）" : "开（只送包）"));
+        if (flash) {
+            append("★ 刷写不可逆：确认电量≥25%、P 档、静止");
         }
-        append("提示：先在本页「扫描仪表」连上 P2P 组（仪表当组主），10950 一通就开始");
         OtaSocketPusher.setResolvedCarHost(carHost());
         tvStatus.setText("免按键 · 守候 10950…连上即自动推送");
         pb.setProgress(0);
@@ -875,7 +816,7 @@ public final class OtaFragment extends BaseTabFragment
         setBusy(true);
         OtaPushService.setSink(this);
         OtaPushService.startOfficialWatchPush(requireContext(), pkg.getAbsolutePath(),
-                swDowngrade.isChecked(), swAutoflash.isChecked());
+                OtaSettings.allowDowngrade(requireContext()), flash);
         // P2P 未建组时自动接手（官方 App 的 discoverPeers 同款语义）
         if (!p2pConnected) {
             append("尚未建 P2P 组，自动扫描连接仪表 …");
@@ -968,6 +909,7 @@ public final class OtaFragment extends BaseTabFragment
                             setBusy(false);
                             append("✖ 连续 3 次推包失败，停止守候。检查六项是否全过、写包服务是否仍就绪。");
                             tvStatus.setText("OTA 流程失败");
+                            offerOfficialFallback(zip);
                         });
                         return;
                     }
@@ -994,9 +936,36 @@ public final class OtaFragment extends BaseTabFragment
                     append("✖ 守候 5 分钟仍没推成（写包服务没就绪或推包失败）。"
                             + "确认仪表 OTA Update 窗口常驻、P2P 已连上仪表。");
                     tvStatus.setText("守候超时");
+                    offerOfficialFallback(zip);
                 }
             });
         }, "p2ptool-watch").start();
+    }
+
+    /**
+     * 10086 通道兜底（m02624）：守候失败/超时后弹窗，给两条出路 ——
+     * ① 按指引进 OTA Update 模式再试（10086 需要那个窗口）；
+     * ② 直接改走 10950 免按键通道（官方协议，无需按键/无需窗口，AE5/AE5i/AE4/AE7）。
+     */
+    private void offerOfficialFallback(final File zip) {
+        if (!isAdded()) {
+            return;
+        }
+        final boolean ok = pickedInfo != null && pickedInfo.pushable();
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle("10086 一直没通")
+                .setMessage("10086 写包服务由仪表 OTA Update 窗口拉起，现在不可达。\n\n"
+                        + "· 重新试 10086：让仪表进 OTA Update 模式（下+SET 10 秒）后再点「推送」\n"
+                        + "· 改走 10950 免按键（官方协议）：无需按键、无需 OTA Update 窗口，"
+                        + "连上即自动推送并按同样六项门控刷写\n\n"
+                        + (ok ? "包已过六项检查，可直接切通道。"
+                              : "⚠ 当前包没过六项检查，切通道前先回选包重检。"))
+                .setNegativeButton("保持 10086（我去进 OTA Update 模式）", null)
+                .setPositiveButton("改走 10950 免按键", (d, w) -> {
+                    append("=== 10086 兜底：改走 10950 免按键通道 ===");
+                    startOfficialPush(zip);
+                })
+                .show();
     }
 
     /** 后台算 SHA-256，算完写回 tvPkg（保留文件名与大小信息）。 */
@@ -1321,14 +1290,15 @@ public final class OtaFragment extends BaseTabFragment
         sb.append("\n车机　　：").append(OtaSocketPusher.carHost()).append(":10950\n");
         sb.append("方式　　：").append(watch ? "守候即推（探测到就在同一连接内推完）" : "直接推送")
                 .append('\n');
-        boolean flash = swAutoflash.isChecked();
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        final boolean allowDowngrade = OtaSettings.allowDowngrade(requireContext());
         sb.append("自动刷写：").append(flash ? "★ 开（推送并刷写）" : "关（仅推送 OTA 包）")
                 .append('\n');
-        sb.append("允许降级：").append(swDowngrade.isChecked()
+        sb.append("允许降级：").append(allowDowngrade
                 ? "★ 开（车机版本高于包内版本也推送）" : "关（车机高于包内版本时拒推）")
                 .append('\n');
         sb.append("\n⚠ 推送后不可逆。刷写中断会导致仪表报废。\n");
-        if (swDowngrade.isChecked()) {
+        if (allowDowngrade) {
             sb.append("★ 降级已显式允许：刷完即回退到包内版本，AE5i 高版本功能会一并回退。\n");
         }
         if (!flash) {
@@ -1359,18 +1329,10 @@ public final class OtaFragment extends BaseTabFragment
      */
     private void startWatchPush(File pkg, OtaSocketPusher.PkgInfo info) {
         append("=== 守候即推 " + pkg.getName() + " (" + pkg.length() + "B) ===");
-        append("=== 10950 的真实启动条件（Ghidra 实证 libotamodule.so）===");
-        append("  · 10950 的 bind+listen 只在 OTAModule::initial() 里创建一次（VA 0x17ddc）");
-        append("  · initial() 是 spapp 模块生命周期函数，由 ModuleManager 经 vtable 调用");
-        append("  · 投屏(EasyConnect) 只走到 ecModuleInit() 去 connect 信号槽，**不启动 10950**");
-        append("  · 所以「投屏画面正常、10950 却拒连」是固件层必然，不是操作错");
-        append("  · 任何断网事件(slots_otaWifiDisconnectedState → disConnectPhone)都会拆掉它");
-        append("=== 现在真正可用的通道 ===");
-        append("  · p2pTool 写包服务，由仪表 OTA Update 窗口拉起，现在已就绪");
-        append("  · 它收裸 GEMINI_PACK.BIN + 3 字节命令，经 ioctl 触发刷写");
-        append("  · 第三方「仪表 OTA 工具」走的就是这条（见 docs/55）");
-        append("⇒ socket_l（10950）始终拒连是固件层必然，继续等是等不到的。");
-        append("「传完自动触发刷写」=" + (swAutoflash.isChecked() ? "开（会真的刷写）" : "关（仅推送 OTA 包）"));
+        append("等待 10086（OTA Update 窗口）就绪，连上即自动推包");
+        append("10086 起不来时（需按键组合进 OTA Update 模式）会弹窗问是否改走 10950 免按键");
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        append("「传完自动触发刷写」=" + (flash ? "开（会真的刷写）" : "关（仅推送 OTA 包）"));
         OtaSocketPusher.setResolvedCarHost(carHost());
         tvStatus.setText("守候推送…连上即自动推送");
         pb.setProgress(0);
@@ -1378,7 +1340,7 @@ public final class OtaFragment extends BaseTabFragment
         setBusy(true);
         OtaPushService.setSink(this);
         OtaPushService.startWatchPush(requireContext(), pkg.getAbsolutePath(),
-                swDowngrade.isChecked(), swAutoflash.isChecked());
+                OtaSettings.allowDowngrade(requireContext()), flash);
         // 守候期间同样自动接手建 P2P（用户退出投屏后不必碰 Wi-Fi 设置）
         probeActive = true;
         startAutoP2pWatch();
@@ -1387,7 +1349,8 @@ public final class OtaFragment extends BaseTabFragment
     /** 直接推送（通道已确认在听时用）。 */
     private void startPushNow(File pkg, OtaSocketPusher.PkgInfo info) {
         append("=== socket_l 直推 " + pkg.getName() + " (" + pkg.length() + "B) ===");
-        append("「传完自动触发刷写」=" + (swAutoflash.isChecked() ? "开（会真的刷写）" : "关（仅推送 OTA 包）"));
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        append("「传完自动触发刷写」=" + (flash ? "开（会真的刷写）" : "关（仅推送 OTA 包）"));
         OtaSocketPusher.setResolvedCarHost(CarNet.resolveCarHost(OtaSocketPusher.CAR_PORT));
         tvStatus.setText("socket_l 推送中…");
         pb.setProgress(0);
@@ -1395,7 +1358,7 @@ public final class OtaFragment extends BaseTabFragment
         setBusy(true);
         OtaPushService.setSink(this);
         OtaPushService.start(requireContext(), pkg.getAbsolutePath(),
-                swDowngrade.isChecked(), swAutoflash.isChecked());
+                OtaSettings.allowDowngrade(requireContext()), flash);
     }
 
     /** 旧入口（远程驱动 / 兼容），走直接推送。 */
@@ -1503,10 +1466,7 @@ public final class OtaFragment extends BaseTabFragment
     public void onPushDone(final boolean ok, final String summary) {
         main.post(() -> {
             setBusy(false);
-            if (swOfficialPush != null && swOfficialPush.isChecked()) {
-                swOfficialPush.setChecked(false); // 状态同步：不触发监听
-            }
-            if (!swAutoflash.isChecked()) {
+            if (!OtaSettings.autoFlash(requireContext())) {
                 pb.setProgress(100);
                 tvProgress.setText("100%");
                 tvStatus.setText("已送包 · 未触发刷写（开关为关）");
@@ -1554,6 +1514,16 @@ public final class OtaFragment extends BaseTabFragment
                 tvStatus.setText("诊断未探到车机");
             }
         });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // 守候可能从设置页（OtaSettingsActivity）启动，sink 还没挂到本 fragment ——
+        // 回到本页就接上，日志/进度/结果才流回这里的 log 区。
+        if (OtaPushService.isProbeRunning()) {
+            OtaPushService.setSink(this);
+        }
     }
 
     @Override

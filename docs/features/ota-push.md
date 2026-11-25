@@ -48,6 +48,10 @@
 
 源码：`ui/OtaActivity`、`ota/OtaPackVerify`、`ota/OtaPushService`、`ota/OtaSocketPusher`、`ota/OtaP2pToolPusher`
 
-免按键官方 10950 通道（AE5/AE5i/AE4/AE7 全车系适用，开关形式）走
-[ota-official-push.md](ota-official-push.md)；本页 10086 通道与 10950 为
+本页 10086 通道是**默认推送通道**（5.2.18 起）：守候失败（连续 3 次推包失败）或
+超时（5 分钟）时，推送页弹兜底弹窗，可改走 10950 免按键（沿用同一次选包与门控）。
+
+免按键官方 10950 通道（AE5/AE5i/AE4/AE7 全车系适用）走
+[ota-official-push.md](ota-official-push.md)，入口在**推送页顶栏齿轮的 OTA 推送设置
+二级页**（三开关：允许降级 / 仅推包 / 免按键 OTA，prefs 持久化）；两通道为
 **同一等级的路径**（本页需 OTA Update 窗口，10950 免按键免窗口），按固件与场景选用。
