@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.media.projection.*;
+import android.net.wifi.WifiManager;
 import android.net.wifi.p2p.*;
 import android.os.*;
 import androidx.core.app.NotificationCompat;
@@ -27,7 +28,8 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
     private CarP2p p2p;
     private MirrorRequest qr;
     private boolean smooth=true;
-    private int targetFps=15;
+    /** 默认最高档 30fps；编码器不支持时 ScreenEncoder 自动回退 15fps。 */
+    private int targetFps=30;
     private double inputAt, previousInputs;
     private long previousEncoded,previousSubmitted;
     private android.hardware.display.DisplayManager displays;
@@ -52,6 +54,9 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
     private boolean connecting, handshake, stopping, ownsGroup, sentFrames;
     private WifiP2pDevice selected;
     private int addressRetries;
+    private boolean groupLossPending, groupRestored;
+    private WifiManager.WifiLock wifiLock;
+    private WifiManager.MulticastLock multicastLock;
     private String status="就绪 · 独立投屏未启动";
     private volatile long generation;
     @Override public IBinder onBind(Intent i) { return null; }
@@ -76,7 +81,7 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
         try {
             qr=MirrorRequest.parse(i.getStringExtra("url"));
             smooth=i.getBooleanExtra("smooth",true);
-            int requested=i.getIntExtra("targetFps",15);
+            int requested=i.getIntExtra("targetFps",30);
             targetFps=Math.max(10, Math.min(30, requested));
             inputAt=0;previousInputs=0;previousEncoded=0;previousSubmitted=0;
             Intent consent=Build.VERSION.SDK_INT>=33 ? i.getParcelableExtra("consent",Intent.class) : i.getParcelableExtra("consent");
@@ -91,6 +96,18 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
             if(Build.VERSION.SDK_INT>=29) startForeground(409,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             else startForeground(409,notification);
             active=true; projectionActive=true; sentFrames=false; generation++;
+            groupLossPending=false; groupRestored=false;
+            // 投屏期间持有高性能 Wi-Fi 锁 + 组播锁：锁屏 / 后台时系统不会把 P2P 链路降速或掐断。
+            try {
+                WifiManager wm=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+                if(wm!=null) {
+                    wifiLock=wm.createWifiLock(Build.VERSION.SDK_INT>=29
+                            ?WifiManager.WIFI_MODE_FULL_HIGH_PERF:WifiManager.WIFI_MODE_FULL,"SpeedHunterMirror");
+                    wifiLock.setReferenceCounted(false); wifiLock.acquire();
+                    multicastLock=wm.createMulticastLock("SpeedHunterMirror");
+                    multicastLock.setReferenceCounted(false); multicastLock.acquire();
+                }
+            } catch(Throwable ignored) { }
             final long startedGeneration=generation;
             main.postDelayed(() -> { if(active && generation==startedGeneration && !sentFrames)
                 stopMirror("120 秒内未能传输视频，已停止；请保持仪表在投屏二维码页后重试"); },120000);
@@ -130,8 +147,9 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
     }
     @Override public void onGroup(WifiP2pInfo info,WifiP2pGroup group) {
         if(!active) return;
-        if(!info.groupFormed) { if(handshake) stopMirror("Wi-Fi Direct 连接已断开"); return; }
-        if(handshake || !connecting) return;
+        if(!info.groupFormed) { if(handshake) handleGroupLoss(); return; }
+        if(handshake) { groupRestored=true; return; }   // 瞬断后恢复：取消待执行的停止
+        if(!connecting) return;
         if(group==null) { retryAddress(); return; }
         if(!info.isGroupOwner && selected!=null) {
             WifiP2pDevice owner=group.getOwner();
@@ -156,8 +174,24 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
             worker.execute(() -> startProtocol(host,source,current));
         } catch(Exception e) { stopMirror("连接失败："+e.getMessage()); }
     }
+    /** 仪表 P2P 偶发瞬断：给 3 秒恢复窗口，期间不拆 MediaProjection / EC 会话。 */
+    private void handleGroupLoss() {
+        if(groupLossPending) return;
+        groupLossPending=true; groupRestored=false;
+        final long current=generation;
+        publish("Wi-Fi Direct 瞬断，等待 3 秒确认是否恢复…");
+        main.postDelayed(() -> {
+            if(!active || current!=generation) return;
+            if(p2p!=null) p2p.refreshGroup();
+            main.postDelayed(() -> {
+                groupLossPending=false;
+                if(!active || current!=generation) return;
+                if(!groupRestored && handshake) stopMirror("Wi-Fi Direct 连接已断开，投屏已停止");
+            },3000);
+        },500);
+    }
     private void retryAddress() {
-        if(++addressRetries>10) { stopMirror("P2P 地址未就绪，请停止后重试"); return; }
+        if(++addressRetries>20) { stopMirror("P2P 地址未就绪，请停止后重试"); return; }
         main.postDelayed(() -> { if(active && p2p!=null && !handshake) p2p.refreshGroup(); },500);
     }
     private void startProtocol(InetAddress host,InetAddress local,long current) {
@@ -231,6 +265,8 @@ public final class StandaloneMirrorService extends Service implements CarP2p.Lis
         getSharedPreferences("mirror_runtime",MODE_PRIVATE).edit().putString("lastStopReason",reason).apply();
         if(displays!=null) { displays.unregisterDisplayListener(displayListener);displays=null; }
         publish(reason);
+        try { if(wifiLock!=null) wifiLock.release(); } catch(Throwable ignored) {} wifiLock=null;
+        try { if(multicastLock!=null) multicastLock.release(); } catch(Throwable ignored) {} multicastLock=null;
         Socket socket=initSocket; if(socket!=null) try { socket.close(); } catch(Exception ignored) {}
         MobileSession s=session; session=null;
         new Thread(() -> { if(s!=null) try { s.stopSession(); } catch(Exception ignored) {}

@@ -375,6 +375,9 @@ private static boolean looksTextual(String name) {
         Socket s = new Socket();
         try {
             long total = pack.length();
+            if ((triggerFlash || total == OtaPackVerify.AE7_10061_SIZE) && !recheckPack(pack, cb)) {
+                return false;
+            }
             s.setTcpNoDelay(true);
             s.connect(new InetSocketAddress(host, PORT), 5000);
             s.setSoTimeout(15000);
@@ -384,9 +387,6 @@ private static boolean looksTextual(String name) {
                     : "（不发 OTA，只写 userdata，安全）"));
 
             OutputStream os = s.getOutputStream();
-            if (triggerFlash && !recheckSix(pack, cb)) {
-                return false;          // 六项没过 ⇒ 一个字节都不发
-            }
 
             // ① 十进制长度
       os.write(String.valueOf(total).getBytes(StandardCharsets.ISO_8859_1));
@@ -615,8 +615,8 @@ private static boolean looksTextual(String name) {
      *
      * @return {@code true} 放行
      */
-    private static boolean recheckSix(File pack, Callback cb) {
-        cb.onLog("★ 触发刷写前重验六项检查（自制固件唯一的护栏）…");
+    private static boolean recheckPack(File pack, Callback cb) {
+        cb.onLog("★ 推送前重新验证内层 OTA 包…");
         try {
             OtaPackVerify.Result r = OtaPackVerify.verifyPack(pack, line -> cb.onLog("    " + line));
             if (r == null) {
@@ -625,11 +625,10 @@ private static boolean looksTextual(String name) {
             }
             cb.onLog(r.summary());
             if (!r.allOk()) {
-                cb.onLog("✖✖ 六项检查未通过 —— 已放弃本次刷写，一个字节都没发。");
-                cb.onLog("   不自洽的包刷进车机 = 只擦不写 = 变砖（10/06 教训）。");
+                cb.onLog("✖ OTA 包检查未通过，已取消推送。");
                 return false;
             }
-            cb.onLog("✓ 六项检查通过，放行");
+            cb.onLog("✓ OTA 包检查通过，放行");
             return true;
         } catch (Throwable t) {
             cb.onLog("✖ 自检异常：" + t + " —— 为安全起见不推");

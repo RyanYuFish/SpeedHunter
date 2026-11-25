@@ -95,10 +95,23 @@ public final class OtaPackVerify {
         }
     }
 
+    static final long AE7_10061_SIZE = 126369792L;
+    private static final String AE7_10061_FACTORY_SHA256 =
+            "11bf5a187449e587f151d28e51d99d1287fbdd327422338370e0481f06504355";
+
+    // dist/flashpack/ae7/v1.0-release/launcher-audit.json
+    private static final String AE7_10061_V10_SHA256 =
+            "ff7d80a8aa5d24d70072551c3d0148f219914996866076a1dc984592eef0d448";
+
+    // Retained to identify and reject the v1.1 package after the vehicle boot failure.
+    private static final String AE7_10061_WITHDRAWN_V11_SHA256 =
+            "7db85ed117ecae2f4029e0c04fa7848d0ba33c852ca85fa9dba3f6eac3077ea9";
+
     /** 已建档的整车包。AE5i 档（10/06、10/08、10/17 三次实测一致）+ AE7 档（2026-11-22 实测）。 */
     private static final PackProfile[] KNOWN_PACK_PROFILES = {
             new PackProfile(128094208L, 19, 74, "AE5i 整车包（SW.1.00.56 / 1.01.15 档）"),
             new PackProfile(132042752L, 19, 75, "AE7 整车包（SW.1.00.48 原厂实测档）"),
+            new PackProfile(AE7_10061_SIZE, 19, 73, "AE7 FB70 整车包（SW.1.00.61 档）"),
     };
 
     /** 按内层大小查档案；查不到返回 null（调用方据此拦截）。 */
@@ -213,10 +226,9 @@ public final class OtaPackVerify {
             }
             if (allOk()) {
                 sb.append("\n✔ ").append(checks.size())
-                        .append(" 项检查全过 —— 包内部自洽且结构正常，U-Boot 能逐分区回读通过");
+                        .append(" 项离线检查全过");
             } else {
-                sb.append("\n✖ ").append(failedCount()).append(" 项检查不通过 ⇒ ")
-                        .append("U-Boot 会在写完若干分区后 exit -1，留下半刷状态（10/06 变砖同款）");
+                sb.append("\n✖ ").append(failedCount()).append(" 项检查不通过，禁止推送");
             }
             for (String n : notes) {
                 sb.append('\n').append(n);
@@ -470,6 +482,24 @@ public final class OtaPackVerify {
 
             // ---- 附加信息：version_info 分区里的包内目标版本 ----
             readPackVersion(r, f);
+            if (profile.packSize == AE7_10061_SIZE) {
+                Check identity = new Check("⑦ AE7 SW.1.00.61 包身份");
+                r.checks.add(identity);
+                String sha256 = digestOfRange(f, 0, r.packSize, "SHA-256");
+                if (!"SW.1.00.61".equals(r.packVersion)) {
+                    identity.detail = "包内版本与 AE7 SW.1.00.61 档案不符";
+                } else if (AE7_10061_FACTORY_SHA256.equals(sha256)) {
+                    identity.ok = true;
+                    identity.detail = "已核对的 AE7 FB70 原厂包";
+                } else if (AE7_10061_V10_SHA256.equals(sha256)) {
+                    identity.ok = true;
+                    identity.detail = "通过离线 Launcher 审计的 AE7 FB70 自制 v1.0";
+                } else if (AE7_10061_WITHDRAWN_V11_SHA256.equals(sha256)) {
+                    identity.detail = "AE7 FB70 自制 v1.1 已撤回（实车仪表启动故障），禁止刷入";
+                } else {
+                    identity.detail = "包指纹不在 AE7 FB70 放行名单";
+                }
+            }
         } finally {
             try {
                 f.close();
@@ -979,7 +1009,12 @@ public final class OtaPackVerify {
     /** 区间 MD5（分段读，不把 128MB 塞进内存）。 */
     private static String md5OfRange(java.io.RandomAccessFile f, long off, long len)
             throws Exception {
-        java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+        return digestOfRange(f, off, len, "MD5");
+    }
+
+    private static String digestOfRange(java.io.RandomAccessFile f, long off, long len,
+                                        String algorithm) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance(algorithm);
         f.seek(off);
         byte[] buf = new byte[1 << 20];
         long left = len;

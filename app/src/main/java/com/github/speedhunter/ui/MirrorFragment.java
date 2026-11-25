@@ -168,7 +168,8 @@ public final class MirrorFragment extends BaseTabFragment {
         android.widget.Spinner quality = root.findViewById(R.id.spinner_mirror_quality);
         quality.setAdapter(new android.widget.ArrayAdapter<>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"平衡：15fps / 800kbps（横屏优先）", "流畅：20fps / 1200kbps", "低负载：10fps / 500kbps"}));
+                new String[]{"最高：30fps / 2000kbps（默认）", "流畅：20fps / 1200kbps",
+                        "平衡：15fps / 800kbps", "低负载：10fps / 500kbps"}));
         quality.setSelection(requireContext().getSharedPreferences("mirror", android.content.Context.MODE_PRIVATE)
                 .getInt("quality", 0));
         etUrl.setText(requireContext().getSharedPreferences("mirror", android.content.Context.MODE_PRIVATE)
@@ -291,7 +292,7 @@ public final class MirrorFragment extends BaseTabFragment {
             pendingUrl = qr.url;
             int quality = ((android.widget.Spinner) requireView()
                     .findViewById(R.id.spinner_mirror_quality)).getSelectedItemPosition();
-            pendingFps = new int[]{15, 20, 10}[Math.max(0, Math.min(2, quality))];
+            pendingFps = new int[]{30, 20, 15, 10}[Math.max(0, Math.min(3, quality))];
             requireContext().getSharedPreferences("mirror", android.content.Context.MODE_PRIVATE)
                     .edit().putInt("quality", quality).apply();
             pendingSmooth = ((com.google.android.material.switchmaterial.SwitchMaterial)

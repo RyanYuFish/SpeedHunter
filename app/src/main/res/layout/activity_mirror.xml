@@ -95,7 +95,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="使用相机扫描二维码" />
+                        android:text="使用相机扫描二维码"
+                        app:icon="@drawable/ic_connect_without_contact" />
 
                     <TextView
                         android:id="@+id/tv_mirror_info"
@@ -109,7 +110,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="解析二维码 URL" />
+                        android:text="解析二维码 URL"
+                        app:icon="@drawable/ic_file_open" />
 
                     <!-- 系统 Wi-Fi 直连（主）+ App 内直连（兜底）+ 网络诊断，共用连接条 -->
 
@@ -148,7 +150,7 @@
                         android:id="@+id/switch_smooth"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:checked="true" android:text="流畅模式（连续帧，使用下方档位）" />
-                    <TextView style="@style/ParamHelp" android:text="默认开启，建议先用平衡档测试横屏。若仪表花屏可关闭后重连。档位码率用于连续帧，兼容模式保留原编码配置。切换需停止后重新开始。" />
+                    <TextView style="@style/ParamHelp" android:text="默认最高档 30fps（编码器不支持时自动回退 15fps）；若仪表花屏可降档后重连。切换档位需停止后重新开始。" />
                     <Spinner android:id="@+id/spinner_mirror_quality"
                         android:layout_width="match_parent" android:layout_height="48dp" />
                     <com.google.android.material.button.MaterialButton
@@ -156,7 +158,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="开始独立 Wi-Fi Direct 投屏" />
+                        android:text="开始独立 Wi-Fi Direct 投屏"
+                        app:icon="@drawable/ic_flash" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_mirror_test" style="@style/Widget.Material3.Button.OutlinedButton"
@@ -172,11 +175,12 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_stop_mirror"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="停止投屏并断开" />
+                        android:text="停止投屏并断开"
+                        app:icon="@drawable/ic_clear" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

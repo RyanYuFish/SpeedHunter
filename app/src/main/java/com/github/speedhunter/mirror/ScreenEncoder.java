@@ -101,7 +101,8 @@ final class ScreenEncoder {
                     for(int pass=0;pass<2;pass++) {
                         int fps=pass==0?targetFps:Math.min(15,targetFps); // 15 FPS remains the compatibility fallback
                         if(video!=null && !video.areSizeAndRateSupported(w,h,fps)) continue;
-                        int rate=smooth?(fps>=20?1200000:(fps>=15?800000:500000)):(fps>=20?2000000:1000000);
+                        int rate=smooth?(fps>=30?2000000:(fps>=20?1200000:(fps>=15?800000:500000)))
+                                :(fps>=30?2500000:(fps>=20?2000000:1000000));
                         if(video!=null) rate=video.getBitrateRange().clamp(rate);
                         // GOP=1 rather than all-I(0), which some vendor OMX encoders reject.
                         // Retry without a forced profile, even when advertised Baseline fails.

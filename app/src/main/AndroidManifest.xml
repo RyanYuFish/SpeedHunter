@@ -165,6 +165,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme.NoTabAnim">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -216,12 +217,14 @@
             android:name=".ui.TuneActivity"
             android:exported="false"
             android:label="压弯标定"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme" />
 
         <activity
             android:name=".ui.AccountActivity"
             android:exported="false"
             android:label="账号引导登录"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme" />
 
         <!-- 自定义按键二级页（从骑行记录页「自定义车控」进入） -->
@@ -229,6 +232,7 @@
             android:name=".ui.CustomKeyActivity"
             android:exported="false"
             android:label="自定义按键"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme" />
 
         <!-- 开关的跨进程读取通道：hook 进程（com.cfmoto）从这里 query -->

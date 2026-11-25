@@ -37,7 +37,26 @@ public final class CarP2p implements AutoCloseable {
     private int discoveryFailures;
     private boolean peersRequestPending;
     private long scanGeneration;
-    /** 暴露连接态给 UI，避免在连接进行中把设备列表回退成「未扫描到设备」。 */
+    /** 停止本应用的扫描轮询与系统发现（对应界面「停止扫描」）。 */
+    public void stopScan() {
+        stopDiscovery();
+        listener.onLine("P2P 扫描已停止。");
+    }
+
+    /**
+     * 取消进行中的连接请求，<b>不</b>拆掉已建好的组（对应界面「停止连接」）。
+     * 已建组时用 {@link #disconnect()}。
+     */
+    public void stopConnect() {
+        if (closed) return;
+        connecting = false;
+        main.removeCallbacks(connectTimeout);
+        try { manager.cancelConnect(channel, action("取消连接请求")); } catch (RuntimeException ignored) { }
+        listener.onLine("已请求停止 P2P 连接；可重新扫描后再连。");
+        requestPeers();
+    }
+
+    /** 是否曾发起连接且尚未收到建组 / 失败回调。 */
     public boolean isConnecting() {
         return connecting;
     }

@@ -111,16 +111,19 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Wi-Fi Direct 扫描" />
+                            android:text="扫描仪表"
+                            app:icon="@drawable/ic_connect_without_contact" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/wp_p2p_disconnect"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:text="断开" />
+                            android:enabled="false"
+                            android:text="停止连接"
+                            app:icon="@drawable/ic_clear" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -161,7 +164,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:text="系统 WLAN" />
+                            android:text="系统 WLAN"
+                            app:icon="@drawable/ic_tune" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

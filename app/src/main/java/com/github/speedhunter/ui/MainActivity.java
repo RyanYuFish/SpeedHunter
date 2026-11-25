@@ -59,8 +59,21 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
 
     private NavigationBarView navBar;
     private View content;
+    private View bottomNavView;
+    private View railView;
+    private boolean railMode;
     private final Map<Integer, Fragment> pages = new LinkedHashMap<>();
     private int currentTab = R.id.nav_ride;
+
+    /** 监听器只建一次：转屏时从一个导航容器挪到另一个，不重复注册。 */
+    private final NavigationBarView.OnItemSelectedListener navListener = item -> {
+        int id = item.getItemId();
+        if (id == currentTab) {
+            return true;
+        }
+        switchTo(id);
+        return true;
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,19 +86,10 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
 
         content = findViewById(R.id.content);
 
-        // 竖屏底栏 / 横屏 rail，只会存在一个
-        View bottom = findViewById(R.id.bottom_nav);
-        View rail = findViewById(R.id.nav_rail);
-        if (bottom instanceof NavigationBarView) {
-            navBar = (NavigationBarView) bottom;
-            EdgeToEdge.applyBottomMargin(navBar);
-            EdgeToEdge.applyBottomAvoid(content, navBar);
-        } else if (rail instanceof NavigationBarView) {
-            navBar = (NavigationBarView) rail;
-            // rail 在侧边：内容左侧由布局本身让位，这里只补系统顶部（状态栏）与底部（手势区）
-            EdgeToEdge.applyTop(rail);
-            EdgeToEdge.applyBottomAvoid(content, null);
-        }
+        // 竖屏底栏 / 横屏 rail 的两个容器都在同一份布局里；这里只切可见性，不重建视图。
+        bottomNavView = findViewById(R.id.bottom_nav);
+        railView = findViewById(R.id.nav_rail);
+        syncNavigation();
 
         // ★ 恢复优先：转屏回来沿用重建前的 tab；只有真正冷启动才看 Intent。
         if (savedInstanceState != null) {
@@ -134,14 +138,6 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
 
         if (navBar != null) {
             navBar.setSelectedItemId(currentTab);
-            navBar.setOnItemSelectedListener(item -> {
-                int id = item.getItemId();
-                if (id == currentTab) {
-                    return true;
-                }
-                switchTo(id);
-                return true;
-            });
         }
 
         // 初始页的「切回本页」逻辑（PING / 刷新等）在其视图建好后触发一次。
@@ -163,6 +159,61 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(KEY_TAB, currentTab);
+    }
+
+    /**
+     * 按当前尺寸档位切换「底栏 / rail」的可见性。
+     *
+     * <p>★ 清单里声明了 configChanges，转屏不会重建 Activity，因此原来靠
+     * {@code layout-land} 换布局的机制不再触发；两个导航容器都在同一份布局里，
+     * 这里只改可见性和边衬，Fragment 视图与页面状态完全不动。</p>
+     */
+    private void syncNavigation() {
+        if (bottomNavView == null || railView == null || content == null) {
+            return;
+        }
+        boolean wantRail = getResources().getConfiguration().screenWidthDp >= 600;
+        bottomNavView.setVisibility(wantRail ? View.GONE : View.VISIBLE);
+        railView.setVisibility(wantRail ? View.VISIBLE : View.GONE);
+
+        android.view.ViewGroup.LayoutParams lp = content.getLayoutParams();
+        if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+            int railWidth = (int) (80 * getResources().getDisplayMetrics().density);
+            ((android.view.ViewGroup.MarginLayoutParams) lp).leftMargin = wantRail ? railWidth : 0;
+            content.setLayoutParams(lp);
+        }
+
+        NavigationBarView target = wantRail
+                ? (railView instanceof NavigationBarView ? (NavigationBarView) railView : null)
+                : (bottomNavView instanceof NavigationBarView
+                        ? (NavigationBarView) bottomNavView : null);
+        if (target == null || (target == navBar && wantRail == railMode)) {
+            return;
+        }
+        if (navBar != null && navBar != target) {
+            navBar.setOnItemSelectedListener(null);
+        }
+        navBar = target;
+        railMode = wantRail;
+        if (wantRail) {
+            EdgeToEdge.applyTop(railView);
+            EdgeToEdge.applyBottomAvoid(content, null);
+        } else {
+            EdgeToEdge.applyBottomMargin(bottomNavView);
+            EdgeToEdge.applyBottomAvoid(content, bottomNavView);
+        }
+        navBar.setSelectedItemId(currentTab);
+        navBar.setOnItemSelectedListener(navListener);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 主题资源随配置更新，但导航与窗口边衬需要按新尺寸/明暗重新绑定；
+        // 只做视觉重绑，不调用任何 Fragment 的 onPageShown / 数据重载。
+        EdgeToEdge.applyWindow(this);
+        EdgeToEdge.applyNavBarTint(this);
+        syncNavigation();
     }
 
     @Override

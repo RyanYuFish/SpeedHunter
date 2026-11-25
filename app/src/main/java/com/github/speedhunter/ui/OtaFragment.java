@@ -74,7 +74,11 @@ public final class OtaFragment extends BaseTabFragment
     private View btnP2pToolWatch;
     /** 10086 LOG 只读取证按钮 —— 判定「刷写为何没发生」的唯一手段。 */
     private View btnP2pToolLog;
-    private View btnP2pScan, btnP2pDisconnect;
+    private com.google.android.material.button.MaterialButton btnP2pScan, btnP2pDisconnect;
+    /** 扫描结果缓存：建组后重绘设备行（「连接」→「断开」）用，避免再次等待系统回调。 */
+    private List<WifiP2pDevice> lastPeers = new java.util.ArrayList<>();
+    /** 已建组仪表 MAC —— 只有这一行显示「断开」。 */
+    private volatile String connectedPeerMac;
     private RadioGroup rgHost;
     private View boxP2p, boxManual;
     private LinearLayout boxPeers, boxCarInfo;
@@ -174,11 +178,33 @@ public final class OtaFragment extends BaseTabFragment
             append("P2P：" + line);
             if (!p2pConnected) tvP2pStatus.setText(line);
         });
-        btnP2pScan.setOnClickListener(v -> requestP2pScan());
-        btnP2pDisconnect.setOnClickListener(v -> {
-            if (carP2p != null) {
-                carP2p.disconnect();
+        // 扫描键是「扫描 / 停止扫描」二态；连接键是「停止连接」（取消建连或拆组）
+        btnP2pScan.setOnClickListener(v -> {
+            if (carP2p != null && carP2p.isScanning()) {
+                carP2p.stopScan();
+                tvP2pStatus.setText("已停止扫描");
+                updateP2pButtons();
+            } else {
+                requestP2pScan();
             }
+        });
+        btnP2pDisconnect.setOnClickListener(v -> {
+            if (carP2p == null) return;
+            if (carP2p.isConnecting()) {
+                carP2p.stopConnect();
+                tvP2pStatus.setText("已停止连接，可重新扫描后再连");
+            } else {
+                carP2p.disconnect();
+                tvP2pStatus.setText("已请求断开 P2P 组");
+            }
+            p2pConnected = false;
+            p2pGroupOwner = null;
+            connectedPeerMac = null;
+            keyOtaPortState = 0;
+            tvLinkStatus.setText("已断开 P2P，可重新扫描");
+            renderCarInfo();
+            if (lastPeers != null) renderPeers(lastPeers);
+            updateP2pButtons();
         });
 
         // ④ 推送与刷写 —— p2pTool 是实测唯一可用通道，socket_l 入口已全部移除
@@ -241,6 +267,7 @@ public final class OtaFragment extends BaseTabFragment
             if (carP2p == null) initCarP2p();
             if (carP2p != null) {
                 append("=== 扫描仪表 Wi-Fi Direct（只建网络，不发 OTA） ===");
+                updateP2pButtons();
                 tvP2pStatus.setText("扫描中，等待仪表发现结果…");
                 // ★ 状态必须三处一起刷：只刷 P2P 状态行的话，下面「连接仪表」与
                 //   「车机信息」两张卡会一直停在旧值 —— 表现就是「点了扫描但状态没动」。
@@ -275,8 +302,10 @@ public final class OtaFragment extends BaseTabFragment
                     if (!info.groupFormed) {
                         p2pConnected = false;
                         p2pGroupOwner = null;
+                        connectedPeerMac = null;
                         keyOtaPortState = 0;
-                        refreshDisconnectButton();
+                        updateP2pButtons();
+                        if (lastPeers != null) renderPeers(lastPeers);
                         renderCarInfo();
                         return;
                     }
@@ -286,8 +315,12 @@ public final class OtaFragment extends BaseTabFragment
                             && p2pGroupOwner.equals(owner);
                     p2pConnected = true;
                     p2pGroupOwner = owner;
+                    connectedPeerMac = group != null && group.getOwner() != null
+                            ? group.getOwner().deviceAddress
+                            : (selectedP2p == null ? null : selectedP2p.deviceAddress);
                     OtaSocketPusher.setGroupOwner(owner, info.isGroupOwner);
-                    refreshDisconnectButton();
+                    updateP2pButtons();
+                    if (lastPeers != null) renderPeers(lastPeers);
                     renderCarInfo();
 
                     // ★ 把「已建组」明确写到状态行上。
@@ -321,12 +354,13 @@ public final class OtaFragment extends BaseTabFragment
         if (boxPeers == null) {
             return;
         }
+        lastPeers = peers == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(peers);
         boxPeers.removeAllViews();
-        if (peers.isEmpty()) {
+        if (peers == null || peers.isEmpty()) {
             if (carP2p != null && carP2p.isConnecting()) {
-                // ★ 连接进行中：系统可能短暂回空列表，此时不能回退成「未扫描到设备」
-                tvP2pStatus.setText("正在连接仪表，请稍候…");
+                tvP2pStatus.setText("正在连接仪表，请稍候…（可点「停止连接」取消）");
                 renderCarInfo();
+                updateP2pButtons();
                 return;
             }
             if (p2pConnected) return;
@@ -335,17 +369,30 @@ public final class OtaFragment extends BaseTabFragment
                     : "未发现设备；查看下方扫描结果，确认仪表处于 OTA Update。");
             selectedP2p = null;
             renderCarInfo();
+            updateP2pButtons();
             return;
         }
-        selectedP2p = null;
-        for (WifiP2pDevice d : peers) {
-            if (CarP2p.isCarName(d.deviceName)) {
-                selectedP2p = d;
-                break;
+        // 重绘（建组 / 断开后）时保留用户手动选过的设备，只在目标消失时重新预选仪表
+        boolean stillThere = false;
+        if (selectedP2p != null && selectedP2p.deviceAddress != null) {
+            for (WifiP2pDevice d : peers) {
+                if (selectedP2p.deviceAddress.equalsIgnoreCase(d.deviceAddress)) {
+                    stillThere = true;
+                    break;
+                }
             }
         }
-        if (selectedP2p == null) {
-            selectedP2p = peers.get(0);
+        if (!stillThere) {
+            selectedP2p = null;
+            for (WifiP2pDevice d : peers) {
+                if (CarP2p.isCarName(d.deviceName)) {
+                    selectedP2p = d;
+                    break;
+                }
+            }
+            if (selectedP2p == null) {
+                selectedP2p = peers.get(0);
+            }
         }
         final WifiP2pDevice target = selectedP2p;
         for (final WifiP2pDevice d : peers) {
@@ -359,36 +406,57 @@ public final class OtaFragment extends BaseTabFragment
                     isCar ? "仪表设备 · 优先连接"
                             : (d.status == WifiP2pDevice.CONNECTED
                             ? "已连接" : "可用"));
-            View btn = row.findViewById(R.id.peer_connect);
-            if (d == target) {
-                ((com.google.android.material.button.MaterialButton) btn).setText("连接");
-            } else {
-                ((com.google.android.material.button.MaterialButton) btn).setText("选择");
-            }
+            final com.google.android.material.button.MaterialButton btn =
+                    row.findViewById(R.id.peer_connect);
+            final boolean connectingThis = carP2p != null && carP2p.isConnecting() && d == target;
+            final boolean connectedThis = p2pConnected && (connectedPeerMac == null
+                    ? d == target
+                    : connectedPeerMac.equalsIgnoreCase(d.deviceAddress));
+            btn.setText(connectedThis ? "断开" : connectingThis ? "停止连接"
+                    : d == target ? "连接" : "选择");
             View.OnClickListener act = v -> {
+                if (connectedThis) {
+                    if (carP2p != null) carP2p.disconnect();
+                    p2pConnected = false;
+                    p2pGroupOwner = null;
+                    connectedPeerMac = null;
+                    keyOtaPortState = 0;
+                    tvP2pStatus.setText("已请求断开 P2P 组");
+                    tvLinkStatus.setText("已断开 P2P，可重新扫描");
+                    renderCarInfo();
+                    updateP2pButtons();
+                    main.postDelayed(() -> { if (carP2p != null) renderPeers(lastPeers); }, 400);
+                    return;
+                }
+                if (connectingThis) {
+                    if (carP2p != null) carP2p.stopConnect();
+                    tvP2pStatus.setText("已停止连接，可重新扫描后再连");
+                    updateP2pButtons();
+                    return;
+                }
                 selectedP2p = d;
                 if (carP2p != null && p2pAccess != null) {
                     p2pAccess.run(() -> {
                         carP2p.connect(d);
-                        tvP2pStatus.setText("已请求连接 " + (d.deviceName == null ? d.deviceAddress : d.deviceName)
-                                + "，等待系统建组…");
+                        tvP2pStatus.setText("已请求连接 "
+                                + (d.deviceName == null ? d.deviceAddress : d.deviceName)
+                                + "，等待系统建组…（按钮已变为「停止连接」）");
                     });
                 }
-                // 连接中要允许「断开」来取消
-                main.postDelayed(this::refreshDisconnectButton, 300);
+                // 连接中要允许「停止连接」来取消
+                main.postDelayed(OtaFragment.this::updateP2pButtons, 300);
             };
             row.setOnClickListener(act);
             btn.setOnClickListener(act);
             boxPeers.addView(row);
         }
         tvP2pStatus.setText("发现 " + peers.size() + " 台，已选 "
-                + (selectedP2p.deviceName == null ? selectedP2p.deviceAddress
-                : selectedP2p.deviceName));
-        // ★ 同步刷新另外两处状态（发现设备那一刻状态就要动，不能等建组回调）
+                + (target.deviceName == null ? target.deviceAddress : target.deviceName));
         if (tvLinkStatus != null && !p2pConnected) {
             tvLinkStatus.setText("发现 " + peers.size() + " 台设备；点设备行的「连接」建组");
         }
         renderCarInfo();
+        updateP2pButtons();
     }
 
     // ==================== 车机信息表 ====================
@@ -644,13 +712,23 @@ public final class OtaFragment extends BaseTabFragment
         }
     }
 
-    /** 「断开」按钮的可用性完全由<b>系统报告的组状态</b>决定。 */
-    private void refreshDisconnectButton() {
-        if (btnP2pDisconnect == null) {
+    /**
+     * P2P 两个按钮的二态文案与可用性：
+     * 左侧「扫描仪表 / 停止扫描」，右侧固定「停止连接」（取消建连或拆组）。
+     * 设备行里的「连接」在连接中变「停止连接」、建组后变「断开」（见 {@link #renderPeers}）。
+     */
+    private void updateP2pButtons() {
+        if (btnP2pScan == null || btnP2pDisconnect == null) {
             return;
         }
-        boolean formed = p2pConnected || (carP2p != null);
-        btnP2pDisconnect.setEnabled(formed);
+        boolean scanning = carP2p != null && carP2p.isScanning();
+        boolean connecting = carP2p != null && carP2p.isConnecting();
+        boolean formed = p2pConnected || connecting;
+        btnP2pScan.setText(scanning ? "停止扫描" : "扫描仪表");
+        btnP2pScan.setIconResource(scanning
+                ? android.R.drawable.ic_menu_close_clear_cancel : android.R.drawable.ic_menu_search);
+        btnP2pDisconnect.setText("停止连接");
+        btnP2pDisconnect.setEnabled(formed || scanning);
     }
 
     /** 拉取车机日志（p2pTool + 3 字节 {@code LOG}），<b>只读</b>，不推包、不刷写。 */
@@ -1147,7 +1225,7 @@ public final class OtaFragment extends BaseTabFragment
         sb.append("zip MD5：").append(info.zipMd5).append('\n');
         sb.append("内层包　：").append(info.packSize).append(" 字节\n");
         sb.append("内层 MD5：").append(info.packMd5).append('\n');
-        sb.append("\n六项检查（U-Boot 同一套）：\n");
+        sb.append("\nOTA 包自检\n");
         for (OtaPackVerify.Check c : info.verify.checks) {
             sb.append(c.line()).append('\n');
         }

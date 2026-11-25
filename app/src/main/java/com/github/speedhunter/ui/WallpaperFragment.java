@@ -57,6 +57,11 @@ public final class WallpaperFragment extends BaseTabFragment {
     private Uri pendingSrc;
     private boolean cropBigNext;
     private CarP2p p2p;
+    private P2pAccess p2pAccess;
+    private volatile boolean p2pConnected;
+    private String connectedPeerMac;
+    private WifiP2pDevice selectedP2p;
+    private List<WifiP2pDevice> lastPeers = new java.util.ArrayList<>();
 
     private TextView fileLabel;
     private TextView linkStatus;
@@ -65,6 +70,7 @@ public final class WallpaperFragment extends BaseTabFragment {
     private LinearProgressIndicator progress;
     private MaterialButton send;
     private MaterialButton packPush;
+    private MaterialButton btnP2pScan, btnP2pDisconnect;
     private LinearLayout peerList;
     private ImageView pvSmall;
     private ImageView pvBig;
@@ -102,19 +108,41 @@ public final class WallpaperFragment extends BaseTabFragment {
         log = root.findViewById(R.id.wallpaper_log);
         send = root.findViewById(R.id.wallpaper_send);
         packPush = root.findViewById(R.id.wallpaper_pack_push);
+        btnP2pScan = root.findViewById(R.id.wp_p2p_scan);
+        btnP2pDisconnect = root.findViewById(R.id.wp_p2p_disconnect);
         peerList = root.findViewById(R.id.wp_peer_list);
         pvSmall = root.findViewById(R.id.wallpaper_preview_small);
         pvBig = root.findViewById(R.id.wallpaper_preview_big);
 
         root.findViewById(R.id.wallpaper_clear_log).setOnClickListener(v -> log.setText(""));
 
-        // ① 连接
-        root.findViewById(R.id.wp_p2p_scan).setOnClickListener(v -> p2pScan());
-        root.findViewById(R.id.wp_p2p_disconnect).setOnClickListener(v -> {
-            if (p2p != null) {
-                p2p.disconnect();
-                append("已请求断开 P2P");
+        // ① 连接（权限预检与 OTA 页同一套 P2pAccess）
+        p2pAccess = new P2pAccess(requireActivity(), message -> {
+            linkStatus.setText(message);
+            append(message);
+        });
+        btnP2pScan.setOnClickListener(v -> {
+            if (p2p != null && p2p.isScanning()) {
+                p2p.stopScan();
+                linkStatus.setText("已停止扫描");
+                updateP2pButtons();
+            } else {
+                p2pScan();
             }
+        });
+        btnP2pDisconnect.setOnClickListener(v -> {
+            if (p2p == null) return;
+            if (p2p.isConnecting()) {
+                p2p.stopConnect();
+                linkStatus.setText("已停止连接，可重新扫描后再连");
+            } else {
+                p2p.disconnect();
+                linkStatus.setText("已请求断开 P2P 组");
+            }
+            p2pConnected = false;
+            connectedPeerMac = null;
+            if (lastPeers != null) showPeers(lastPeers);
+            updateP2pButtons();
         });
         root.findViewById(R.id.wp_probe).setOnClickListener(v -> probeLink());
         root.findViewById(R.id.wp_open_wifi).setOnClickListener(
@@ -142,6 +170,7 @@ public final class WallpaperFragment extends BaseTabFragment {
                 + "★ 车机 10950 是单客户端，官方 App 占用时连不上\n"
                 + "结果以仪表屏幕为准（静默 ≠ 失败）");
         refreshState();
+        updateP2pButtons();
     }
 
     @Override
@@ -150,43 +179,63 @@ public final class WallpaperFragment extends BaseTabFragment {
     }
 
     @Override
+    public void onPageShown() {
+        if (p2pAccess != null) p2pAccess.onResume();
+    }
+
+    @Override
     public void onDestroy() {
         if (p2p != null) {
             p2p.close();
             p2p = null;
         }
+        if (p2pAccess != null) p2pAccess.close();
         super.onDestroy();
     }
 
     // ==================== ① Wi-Fi Direct ====================
 
     private void p2pScan() {
-        if (p2p == null) {
-            p2p = new CarP2p(requireContext(), main, new CarP2p.Listener() {
-                @Override
-                public void onLine(String line) {
-                    append(line);
-                }
+        if (p2pAccess == null) return;
+        p2pAccess.run(() -> {
+            if (p2p == null) {
+                p2p = new CarP2p(requireContext(), main, new CarP2p.Listener() {
+                    @Override
+                    public void onLine(String line) {
+                        append(line);
+                    }
 
-                @Override
-                public void onPeers(List<WifiP2pDevice> peers) {
-                    showPeers(peers);
-                }
+                    @Override
+                    public void onPeers(List<WifiP2pDevice> peers) {
+                        showPeers(peers);
+                    }
 
-                @Override
-                public void onGroup(WifiP2pInfo info, WifiP2pGroup group) {
-                    String go = (info != null && info.groupOwnerAddress != null)
-                            ? info.groupOwnerAddress.getHostAddress() : "?";
-                    linkStatus.setText("P2P 已连接\n组主：" + go
-                            + "\n车机地址：" + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
-                    append("P2P 已连接，组主 " + go + "；车机地址探测："
-                            + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
-                }
-            });
-        }
-        linkStatus.setText("扫描中，等待仪表发现结果…");
-        append("=== Wi-Fi Direct 扫描车机设备 ===");
-        p2p.scan();
+                    @Override
+                    public void onGroup(WifiP2pInfo info, WifiP2pGroup group) {
+                        String go = (info != null && info.groupOwnerAddress != null)
+                                ? info.groupOwnerAddress.getHostAddress() : "?";
+                        p2pConnected = info != null && info.groupFormed;
+                        connectedPeerMac = p2pConnected && group != null && group.getOwner() != null
+                                ? group.getOwner().deviceAddress
+                                : (p2pConnected && selectedP2p != null ? selectedP2p.deviceAddress : null);
+                        if (lastPeers != null) showPeers(lastPeers);
+                        updateP2pButtons();
+                        if (!p2pConnected) {
+                            linkStatus.setText("P2P 已断开，可重新扫描连接");
+                            return;
+                        }
+                        linkStatus.setText("P2P 已连接\n组主：" + go
+                                + "\n车机地址：" + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
+                        append("P2P 已连接，组主 " + go + "；车机地址探测："
+                                + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
+                    }
+                });
+            }
+            linkStatus.setText("扫描中，等待仪表发现结果…");
+            append("=== Wi-Fi Direct 扫描车机设备 ===");
+            updateP2pButtons();
+            p2p.scan();
+        });
     }
 
     /**
@@ -196,24 +245,37 @@ public final class WallpaperFragment extends BaseTabFragment {
      * 不再是「只有几个裸按钮 + 扫不到时毫无反馈」。
      */
     private void showPeers(List<WifiP2pDevice> peers) {
+        lastPeers = peers == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(peers);
         peerList.removeAllViews();
         if (peers == null || peers.isEmpty()) {
-            // ★ 空列表也要给状态：区分「还在扫」与「扫完了没设备」，否则点了扫描像没反应
-            linkStatus.setText(p2p != null && p2p.isScanning()
+            linkStatus.setText(p2p != null && p2p.isConnecting()
+                    ? "正在连接仪表，请稍候…（可点「停止连接」取消）"
+                    : p2p != null && p2p.isScanning()
                     ? "扫描中，等待仪表发现结果…"
                     : "未发现设备；确认仪表处于 OTA Update，且手机定位与 WLAN 已开启。");
+            updateP2pButtons();
             return;
         }
-        WifiP2pDevice target = null;
-        for (WifiP2pDevice d : peers) {
-            if (CarP2p.isCarName(d.deviceName)) {
-                target = d;
-                break;
+        boolean stillThere = false;
+        if (selectedP2p != null && selectedP2p.deviceAddress != null) {
+            for (WifiP2pDevice d : peers) {
+                if (selectedP2p.deviceAddress.equalsIgnoreCase(d.deviceAddress)) {
+                    stillThere = true;
+                    break;
+                }
             }
         }
-        if (target == null) {
-            target = peers.get(0);
+        if (!stillThere) {
+            selectedP2p = null;
+            for (WifiP2pDevice d : peers) {
+                if (CarP2p.isCarName(d.deviceName)) {
+                    selectedP2p = d;
+                    break;
+                }
+            }
+            if (selectedP2p == null) selectedP2p = peers.get(0);
         }
+        final WifiP2pDevice target = selectedP2p;
         for (final WifiP2pDevice d : peers) {
             View row = getLayoutInflater().inflate(R.layout.view_peer_row, peerList, false);
             ((TextView) row.findViewById(R.id.peer_name)).setText(
@@ -224,16 +286,37 @@ public final class WallpaperFragment extends BaseTabFragment {
             ((TextView) row.findViewById(R.id.peer_state)).setText(
                     isCar ? "仪表设备 · 优先连接"
                             : (d.status == WifiP2pDevice.CONNECTED ? "已连接" : "可用"));
-            MaterialButton btn = row.findViewById(R.id.peer_connect);
-            btn.setText(d == target ? "连接" : "选择");
+            final MaterialButton btn = row.findViewById(R.id.peer_connect);
+            final boolean connectingThis = p2p != null && p2p.isConnecting() && d == target;
+            final boolean connectedThis = p2pConnected && (connectedPeerMac == null
+                    ? d == target : connectedPeerMac.equalsIgnoreCase(d.deviceAddress));
+            btn.setText(connectedThis ? "断开" : connectingThis ? "停止连接"
+                    : d == target ? "连接" : "选择");
             View.OnClickListener act = v -> {
+                if (connectedThis) {
+                    if (p2p != null) p2p.disconnect();
+                    p2pConnected = false;
+                    connectedPeerMac = null;
+                    linkStatus.setText("已请求断开 P2P 组");
+                    updateP2pButtons();
+                    main.postDelayed(() -> { if (p2p != null) showPeers(lastPeers); }, 400);
+                    return;
+                }
+                if (connectingThis) {
+                    if (p2p != null) p2p.stopConnect();
+                    linkStatus.setText("已停止连接，可重新扫描后再连");
+                    updateP2pButtons();
+                    return;
+                }
+                selectedP2p = d;
                 append("连接 " + d.deviceName + " …");
                 linkStatus.setText("已请求连接 "
                         + (d.deviceName == null ? d.deviceAddress : d.deviceName)
-                        + "，等待系统建组…");
-                if (p2p != null) {
-                    p2p.connect(d);
+                        + "，等待系统建组…（按钮已变为「停止连接」）");
+                if (p2p != null && p2pAccess != null) {
+                    p2pAccess.run(() -> p2p.connect(d));
                 }
+                main.postDelayed(WallpaperFragment.this::updateP2pButtons, 300);
             };
             row.setOnClickListener(act);
             btn.setOnClickListener(act);
@@ -241,6 +324,19 @@ public final class WallpaperFragment extends BaseTabFragment {
         }
         linkStatus.setText("发现 " + peers.size() + " 台，已选 "
                 + (target.deviceName == null ? target.deviceAddress : target.deviceName));
+        updateP2pButtons();
+    }
+
+    /** 与 OTA 页一致：「扫描仪表 / 停止扫描」+ 固定「停止连接」，设备行连接后变「断开」。 */
+    private void updateP2pButtons() {
+        if (btnP2pScan == null || btnP2pDisconnect == null) return;
+        boolean scanning = p2p != null && p2p.isScanning();
+        boolean connecting = p2p != null && p2p.isConnecting();
+        btnP2pScan.setText(scanning ? "停止扫描" : "扫描仪表");
+        btnP2pScan.setIconResource(scanning
+                ? android.R.drawable.ic_menu_close_clear_cancel : android.R.drawable.ic_menu_search);
+        btnP2pDisconnect.setText("停止连接");
+        btnP2pDisconnect.setEnabled(p2pConnected || connecting || scanning);
     }
 
     private void probeLink() {

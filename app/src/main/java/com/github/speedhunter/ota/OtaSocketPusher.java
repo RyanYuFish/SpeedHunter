@@ -214,11 +214,11 @@ public final class OtaSocketPusher {
         public String gradeLabel() {
             switch (grade) {
                 case SELF_CONSISTENT:
-                    return "✔ 六项检查全过";
+                    return "✔ 包自检通过";
                 case MATCHES_FACTORY:
-                    return "✔ 六项检查全过 · 与原版基线一致";
+                    return "✔ 包自检通过 · 与原版基线一致";
                 default:
-                    return "✖ 不可推送（会半刷变砖）";
+                    return "✖ 不可推送";
             }
         }
 
@@ -253,6 +253,7 @@ public final class OtaSocketPusher {
     private static final String[][] FACTORY_BASELINES = {
             {"480a44d023cc0d658b592abc0eee0cc4",
              "内层与原厂恢复基准 firmware/gemini_pack/GEMINI_PACK.BIN 逐字节相同"},
+            {"4721ef78790d6a3e2196dfde9fa58e5e", "AE7 FB70 SW.1.00.61 原厂包"},
             {"f9f9c03de2a60092bbaa0dc918b5ba65", "OSS 整车包的内层（改过 spapp，且校验不自洽）"},
     };
 
@@ -305,10 +306,7 @@ public final class OtaSocketPusher {
             return info;
         }
         info.grade = Grade.UNSAFE;
-        info.note = "✖ " + info.verify.failedCount() + " 项检查不通过。"
-                + "U-Boot 会在写完若干分区后 exit -1，留下半刷状态 —— "
-                + "这正是 10/06 变砖的机制。必须先用 tools/flashpack/fix_pack_md5.py "
-                + "和 fix_script_crc.py 把包改自洽。";
+        info.note = "✖ " + info.verify.failedCount() + " 项检查不通过，详见包自检结果。";
         return info;
     }
 
@@ -1457,7 +1455,7 @@ public final class OtaSocketPusher {
             return null;
         }
         PkgInfo info = opt.pkg;
-        if (info == null) {
+        if (info == null || !info.zipMd5.equals(md5Of(file))) {
             cb.onLog("  算 MD5 并跑六项检查（约 30~90 秒）…");
             info = inspectPackage(file, new OtaPackVerify.Progress() {
                 @Override
@@ -1485,8 +1483,10 @@ public final class OtaSocketPusher {
             cb.onLog("  ✖ 拒绝推送（未发送任何数据）。先修包，别拿仪表试。");
             return null;
         }
-        // 以本次实算为准，保证 otaStart 里的 md5 与实际发出的字节完全一致
-        info.zipMd5 = md5Of(file);
+        if (!info.zipMd5.equals(md5Of(file))) {
+            cb.onLog("  ✖ 自检后包内容变化，拒绝推送");
+            return null;
+        }
         return info;
     }
 
@@ -1499,12 +1499,12 @@ public final class OtaSocketPusher {
     private static void runPushOnLink(Link link, String host, File file, PushOptions opt,
                                       Callback cb) throws Exception {
         long sent = 0;
-        long size = file.length();
         PkgInfo info = preflight(file, opt, cb);
         if (info == null) {
             cb.onDone(false, "包体检未通过，未发送任何数据");
             return;
         }
+        long size = info.size;
         String name = "update.zip";
         String digest = info.zipMd5;
         cb.onLog("  落盘名 : " + name + "（车机写死 /media/flash/userdata/update.zip）");
@@ -1517,10 +1517,17 @@ public final class OtaSocketPusher {
                     + "车机多半不在 OTA 状态（OTA Update 浮窗 / 电量 / 10950 是否已被网络切换拆掉）。");
             return;
         }
+        if (info.packSize == OtaPackVerify.AE7_10061_SIZE
+                && !"AE7".equals(car.vehicleType) && !"AE7PRO".equals(car.vehicleType)
+                && !"FB70".equals(car.vehicleType)) {
+            cb.onDone(false, "AE7 FB70 SW.1.00.61 包需要 AE7 车型回报，当前车型：" + car.vehicleType);
+            return;
+        }
+
         // ★ 降级基准优先用「包内目标版本」（version_info 的 CustomerVersion 末段），
         //   解析不出才退回全局 TARGET_SW。2026-11-22：AE7 1.00.48 原厂包走这条路 ——
         //   车机版本高于 48 时按降级对待，必须显式打开「允许降级推送」才放行。
-        int target = info != null && info.targetSw > 0 ? info.targetSw : TARGET_SW;
+        int target = info.targetSw > 0 ? info.targetSw : TARGET_SW;
         if (car.isNewerThan(target) && !opt.allowDowngrade) {
             cb.onLog("✖ 车机版本 SW." + car.sw + " 已高于包内目标 v" + target
                     + " —— 这是降级推送，已拒绝。");
@@ -1537,7 +1544,7 @@ public final class OtaSocketPusher {
         step(link, CMD_START, json(new JSONObject()
                         .put("fileName", name)
                         .put("fileSize", size)
-                        .put("vehicleType", vehicleType())
+                        .put("vehicleType", car.vehicleType != null ? car.vehicleType : vehicleType())
                         .put("version", VERSION)
                         .put("md5", digest)),
                 "OTA 启动", 6000, cb, 2);

@@ -6,7 +6,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.material.color.DynamicColors;
@@ -41,6 +43,13 @@ public final class UiApp extends Application {
         // 模块自己的进程也开日志（写进本模块 files/speedhunter_hook.log），persist 出问题能查到
         HookLog.init(getPackageName(), getApplicationInfo().dataDir);
         HookLog.log(HookLog.CFG + " module app process attached");
+        // ★ 深色模式跟随「进程启动时的系统设置」，但运行中不再响应系统切换：
+        //   Activity 已声明 uiMode configChanges，系统切深色时不会重建页面；
+        //   若此时再让 AppCompat 切主题，旧视图的颜色是 inflate 时解析的，会出现
+        //   「页面没刷新但颜色半新半旧」。把 night mode 钉在启动值，保证观感一致、页面不重置。
+        int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        AppCompatDelegate.setDefaultNightMode(night == Configuration.UI_MODE_NIGHT_YES
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         DynamicColors.applyToActivitiesIfAvailable(this);
 
         registerConfigSyncReceiver();

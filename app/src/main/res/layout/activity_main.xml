@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  单宿主 Activity 的根布局：常驻底栏 + 一个内容容器，5 个 tab 都是 Fragment。
+  单宿主 Activity 的根布局：常驻导航 + 一个内容容器，5 个 tab 都是 Fragment。
 
-  ★ 关键点：BottomNavigationView 只创建一次（在此处），切换 tab 时它<b>不被重建</b>，
-    只换 content 里的 Fragment（show/hide）。这样 Material You 的 active indicator 动画、
-    点击波纹（ripple）、首次点击的指示器测量都连续稳定 —— 彻底消除抖动 / 无波纹 / 闪烁。
+  ★ 横竖屏共用的同一份布局：竖屏显示 BottomNavigationView，横屏显示 NavigationRailView。
+    两个容器都在树里，转屏时只切换可见性（见 MainActivity.syncNavigation），
+    Activity / Fragment 不重建 ⇒ 页面状态、日志、扫描结果、推送进度全部保留。
+  ★ 导航只创建一次，切 tab 只换 content 里的 Fragment（show/hide），
+    保证 Material You 的 active indicator 动画与点击波纹连续稳定。
 -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -19,13 +21,19 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!--
-      ★ 底栏常驻：与其余 tab 页共用同一份 view_bottom_nav（这里直接 include）。
-        背景用库默认的 colorSurfaceContainer（M3 规范值），激活遮罩用 Material You 默认药丸。
-    -->
+    <!-- 竖屏底栏：与其余 tab 页共用 view_bottom_nav（库默认 colorSurfaceContainer + M3 药丸指示器） -->
     <include
         layout="@layout/view_bottom_nav"
         android:layout_width="match_parent"
         android:layout_height="80dp"
         android:layout_gravity="bottom" />
+
+    <!-- 横屏 rail：M3 medium width class 的规范导航容器；菜单与底栏共用 @menu/main_nav -->
+    <com.google.android.material.navigationrail.NavigationRailView
+        android:id="@+id/nav_rail"
+        android:layout_width="80dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/main_nav" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
