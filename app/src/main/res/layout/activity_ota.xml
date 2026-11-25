@@ -612,16 +612,47 @@
                         android:layout_marginStart="10dp" />
                 </LinearLayout>
 
-                <!-- 免按键官方协议通道（10950，AE7 家族新固件）：复刻官方 App 推送序列，
-                     无需按键组合 / OTA Update 窗口 / 投屏（docs/107、docs/108 实证） -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_official_push"
+                <!-- 「免按键 OTA」开关（官方 10950 协议，AE5/AE5i/AE4/AE7 全车系——
+                     系统平台一致）：打开=守候 10950，连上即自动推完整官方序列；关闭=取消守候。
+                     是否真刷写随「传完自动触发刷写」开关（docs/107、docs/108 实证） -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:enabled="false"
-                    android:text="免按键推送（新仪表 · 官方协议）"
-                    app:icon="@drawable/ic_connect_without_contact" />
+                    android:background="@drawable/bg_inspect"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="免按键 OTA（官方协议 · 全车系）"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="打开：守候 10950 连上即推（AE5/AE5i/AE4/AE7）；关闭=取消。是否刷写随「传完自动触发刷写」"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/sw_official_push"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
@@ -629,7 +660,7 @@
                     android:layout_marginTop="4dp"
                     android:fontFamily="monospace"
                     android:lineSpacingMultiplier="1.2"
-                    android:text="★ 官方 App 同款 10950 协议：cmd7 复位→START→进度→PREPARE→DATA 64KiB→END→心跳等校验→回 ack→U-Boot。★ 全程无需按键/OTA Update 窗口/投屏（AE7 家族实测）。★ 先「扫描仪表」连上 P2P 组再点此按钮；旧固件（AE5i 1.01.15）走下方 OTA Update 通道。"
+                    android:text="★ 官方 App 同款 10950 协议：cmd7 复位→START→进度→PREPARE→DATA 64KiB→END→心跳等校验→回 ack→U-Boot。★ 全程无需按键/OTA Update 窗口/投屏。★ AE5/AE5i/AE4/AE7 全车系支持（系统平台一致）；先「扫描仪表」连上 P2P 组再打开开关。★ 刷写不可逆：确认电量≥25%、P 档、静止。"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="10sp" />
 

@@ -108,7 +108,15 @@ public final class OtaOfficialPusher {
     /** 车机候选地址（诊断结果优先，再退回两个默认）。 */
     private static final String[] CAR_HOSTS = {"192.168.0.1", "192.168.49.1"};
 
+    /** 守候取消标志（界面开关拨回「关」时置位；仅对「还没连上」的等待段生效）。 */
+    private static volatile boolean watchCancelled = false;
+
     private OtaOfficialPusher() {
+    }
+
+    /** 取消守候：等待段的循环在下一个探测周期退出；已进入传包不可打断。 */
+    public static void cancelWatch() {
+        watchCancelled = true;
     }
 
     // ============================================================ 对外入口
@@ -116,8 +124,9 @@ public final class OtaOfficialPusher {
     /**
      * <b>免按键守候即推</b>：持续探测 10950，一连上就在<b>同一条连接</b>里跑完整官方序列。
      *
-     * <p>免按键的含义：AE7 等新固件上 10950 由仪表常驻（docs/107 实证官方 App 无任何
-     * 按键/窗口前置），手机只要和仪表在同一个 Wi-Fi Direct 组里就能直连；
+     * <p>免按键的含义：10950 由仪表常驻（docs/107 实证官方 App 无任何
+     * 按键/窗口前置；AE5/AE5i/AE4/AE7 系统平台一致），手机只要和仪表在同一个
+     * Wi-Fi Direct 组里就能直连；
      * P2P 建组由界面层（OtaFragment）驱动，本类只负责 10950 之后的协议。</p>
      */
     public static void pushWhenReady(final File file, final OtaSocketPusher.PushOptions opt,
@@ -132,9 +141,14 @@ public final class OtaOfficialPusher {
                 cb.onLog("· 全程<b>无需</b>按键组合 / OTA Update 隐藏窗口 / 投屏（docs/107）");
                 cb.onLog("· 若 10950 拒连：确认 P2P 已连上仪表（本页「扫描仪表」→ 点设备行连接），"
                         + "仪表是组主（192.168.0.1）");
+                watchCancelled = false;
                 long deadline = System.currentTimeMillis() + OtaSocketPusher.VEHICLE_WATCH_MS;
                 long lastLog = 0;
                 while (System.currentTimeMillis() < deadline) {
+                    if (watchCancelled) {
+                        cb.onDone(false, "免按键守候已取消（开关拨回关闭）");
+                        return;
+                    }
                     for (String h : carHostCandidates()) {
                         String src = localIpForHost(h);
                         if (src == null) {
@@ -172,8 +186,8 @@ public final class OtaOfficialPusher {
                     }
                 }
                 cb.onDone(false, "守候 " + (OtaSocketPusher.VEHICLE_WATCH_MS / 1000)
-                        + " 秒仍未连上 10950。确认 P2P 已连仪表、仪表固件属新协议家族"
-                        + "（AE7 .61 实证；AE5i 旧固件请走下方 OTA Update 窗口通道）。");
+                        + " 秒仍未连上 10950。确认 P2P 已连仪表（仪表当组主 192.168.0.1）"
+                        + "或稍后重开免按键开关再试。");
             }
         }, "ota-official-watch").start();
     }
@@ -388,8 +402,8 @@ public final class OtaOfficialPusher {
         }
         if (!ok) {
             cb.onLog("   ✖ 没收到 0x80000011 版本回包 —— 车机不在新协议 OTA 状态。");
-            cb.onLog("     · AE5i 旧固件（1.01.15 家族）走 OTA Update 窗口 + p2pTool 通道");
-            cb.onLog("     · AE7 新固件确认 P2P 组已建立、仪表是组主（192.168.0.1）");
+            cb.onLog("     · 确认 P2P 组已建立、仪表是组主（192.168.0.1）");
+            cb.onLog("     · 仍无回包再走下方 OTA Update 窗口 + p2pTool 通道兜底");
             return false;
         }
         if (out.code != null && !out.code.isEmpty() && !"1".equals(out.code)) {

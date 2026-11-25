@@ -67,7 +67,7 @@ public final class OtaPushService extends android.app.Service {
     private volatile boolean running;
     private volatile boolean probeRunning;
     private volatile boolean watchMode;
-    /** 免按键官方协议（OtaOfficialPusher，AE7 家族新固件）而非旧 socket_l 序列。 */
+    /** 免按键官方协议（OtaOfficialPusher，全车系）而非旧 socket_l 序列。 */
     private volatile boolean official;
 
     private String watchTitle() {
@@ -122,8 +122,9 @@ public final class OtaPushService extends android.app.Service {
     /**
      * <b>免按键守候即推（官方协议）</b>：前台服务持续探测 10950，连上即在同一连接内
      * 跑完整官方序列（cmd7 复位 → 版本 → START → cmd6 → PREPARE → DATA 64KiB×N →
-     * END → 1Hz 心跳等 cmd4 → 回 ack）。AE7 家族新固件 10950 常驻，<b>无需</b>
-     * 按键组合 / OTA Update 隐藏窗口 / 投屏（docs/107、docs/108 实证）。
+     * END → 1Hz 心跳等 cmd4 → 回 ack）。10950 仪表常驻，<b>无需</b>
+     * 按键组合 / OTA Update 隐藏窗口 / 投屏（AE5/AE5i/AE4/AE7 系统平台一致；
+     * docs/107、docs/108 实证）。
      */
     public static void startOfficialWatchPush(Context ctx, String filePath,
                                               boolean allowDowngrade, boolean autoFlash) {

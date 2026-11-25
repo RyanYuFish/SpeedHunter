@@ -21,6 +21,7 @@ import com.github.speedhunter.core.HookLog;
 import com.github.speedhunter.ota.CarNet;
 import com.github.speedhunter.ota.CarP2p;
 import com.github.speedhunter.ota.EcPxc;
+import com.github.speedhunter.ota.OtaOfficialPusher;
 import com.github.speedhunter.ota.OtaP2pToolPusher;
 import com.github.speedhunter.ota.OtaPackVerify;
 import com.github.speedhunter.ota.OtaPushService;
@@ -72,8 +73,8 @@ public final class OtaFragment extends BaseTabFragment
     private View btnPick, btnSha256, btnOpenWifi, btnDiag;
     /** 守候即推按钮 —— 连上仪表后自动等服务 OPEN 并推包（主通道的一键形态）。 */
     private View btnP2pToolWatch;
-    /** 免按键官方协议推送（10950 · AE7 家族新固件）：docs/107/108 实证序列。 */
-    private View btnOfficialPush;
+    /** 免按键 OTA 开关（官方 10950 协议 · 全车系）：打开=守候即推，关闭=取消守候。 */
+    private com.google.android.material.materialswitch.MaterialSwitch swOfficialPush;
     /** 10086 LOG 只读取证按钮 —— 判定「刷写为何没发生」的唯一手段。 */
     private View btnP2pToolLog;
     private com.google.android.material.button.MaterialButton btnP2pScan, btnP2pDisconnect;
@@ -136,7 +137,7 @@ public final class OtaFragment extends BaseTabFragment
         btnOpenWifi = root.findViewById(R.id.btn_open_wifi);
         btnDiag = root.findViewById(R.id.btn_diag);
         btnP2pToolWatch = root.findViewById(R.id.btn_p2ptool_watch);
-        btnOfficialPush = root.findViewById(R.id.btn_official_push);
+        swOfficialPush = root.findViewById(R.id.sw_official_push);
         btnP2pToolLog = root.findViewById(R.id.btn_p2ptool_log);
         btnP2pScan = root.findViewById(R.id.btn_p2p_scan);
         btnP2pDisconnect = root.findViewById(R.id.btn_p2p_disconnect);
@@ -210,9 +211,19 @@ public final class OtaFragment extends BaseTabFragment
             updateP2pButtons();
         });
 
-        // ④ 推送与刷写 —— 免按键官方协议（新固件）+ p2pTool（OTA Update 窗口）
-        if (btnOfficialPush != null) {
-            btnOfficialPush.setOnClickListener(v -> confirmOfficialPush());
+        // ④ 推送与刷写 —— 免按键 OTA 开关（官方协议 · 全车系）+ p2pTool（OTA Update 窗口）
+        if (swOfficialPush != null) {
+            // 只响应手指操作：代码 setChecked 的状态同步不触发业务
+            swOfficialPush.setOnCheckedChangeListener((b, on) -> {
+                if (!b.isPressed()) {
+                    return;
+                }
+                if (on) {
+                    startOfficialPushIfReady();
+                } else if (busy) {
+                    stopOfficialPush();
+                }
+            });
         }
         if (btnP2pToolWatch != null) {
             btnP2pToolWatch.setOnClickListener(v -> confirmP2pToolWatchPush());
@@ -710,8 +721,9 @@ public final class OtaFragment extends BaseTabFragment
     private void refreshPushButtons() {
         boolean hasPkg = picked != null && pickedInfo != null;
         boolean ok = hasPkg && pickedInfo.pushable() && !busy;
-        if (btnOfficialPush != null) {
-            btnOfficialPush.setEnabled(ok && !busy);
+        if (swOfficialPush != null) {
+            // 可开启=自检通过且空闲；守候/推送中保持可操作，供用户拨回关闭取消
+            swOfficialPush.setEnabled(ok || (busy && swOfficialPush.isChecked()));
         }
         if (btnP2pToolWatch != null) {
             btnP2pToolWatch.setEnabled(ok && !busy);
@@ -809,55 +821,52 @@ public final class OtaFragment extends BaseTabFragment
                 .show();
     }
 
-    // ==================== 免按键官方协议（10950 · AE7 家族新固件） ====================
+    // ==================== 免按键 OTA 开关（10950 官方协议 · 全车系） ====================
 
-    /**
-     * 免按键推送的确认闸。与 p2pTool 通道的关键差别摊开给用户：
-     * 推的是<b>OTA zip 整包</b>（车机自己解压），不需要 OTA Update 窗口，
-     * 不需要任何按键组合 —— 但 P2P 组必须先建（仪表当组主 192.168.0.1）。
-     */
-    private void confirmOfficialPush() {
+    /** 开关拨到「开」：校验包与六项检查，通过即进守候（守候中再拨回=取消）。 */
+    private void startOfficialPushIfReady() {
         final File pkg = picked;
         final OtaSocketPusher.PkgInfo info = pickedInfo;
         if (pkg == null || info == null) {
             append("还没选包 / 自检没跑完 —— 先「选择文件」并等六项检查完成");
+            swOfficialPush.setChecked(false);
             return;
         }
         if (!info.pushable()) {
             append("✖ 六项检查没过，禁止推包（会半刷变砖）");
             append(info.summary());
+            swOfficialPush.setChecked(false);
             return;
         }
-        final String host = carHost();
-        final boolean flash = swAutoflash != null && swAutoflash.isChecked();
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setTitle("免按键推送 确认")
-                .setMessage("通道：官方协议（10950）\n"
-                        + "地址：" + host + "（P2P 组主；未连则先自动扫描）\n"
-                        + "包名：" + pkg.getName() + "\n"
-                        + "格式：OTA zip 整包（车机收到后自己 md5+解压+校验）\n"
-                        + "序列：cmd7 复位 → START → 进度 → PREPARE → DATA 64KiB×N\n"
-                        + "        → END → 1Hz 心跳等校验 → 回 ack → U-Boot 刷写\n\n"
-                        + "★ 无需按键组合 / OTA Update 窗口 / 投屏（docs/107、108 实证）\n"
-                        + "★ 适用 AE7 家族新固件；AE5i 旧固件请走下方 OTA Update 通道\n\n"
-                        + (flash
-                        ? "★ 开关已开：校验请求一到就回 ack ⇒ 车机进 U-Boot 真刷写，"
-                        + "不可逆。确认电量≥25%、P 档、静止。"
-                        : "当前「传完自动触发刷写」= 关 ⇒ 收到校验请求不回 ack，"
-                        + "车机停在等确认，不进 U-Boot。"))
-                .setNegativeButton("取消", null)
-                .setPositiveButton(flash ? "确认免按键刷写" : "只送包",
-                        (d, w) -> startOfficialPush(pkg))
-                .show();
+        if (busy) {
+            append("已有推送/守候在进行 —— 先关闭或等它结束");
+            swOfficialPush.setChecked(false);
+            return;
+        }
+        startOfficialPush(pkg);
+    }
+
+    /** 开关拨回「关」：取消免按键守候（已进入传包/心跳阶段则不能打断，等本轮回调结束）。 */
+    private void stopOfficialPush() {
+        append("=== 免按键守候已取消（开关关闭）===");
+        append("若已进入传包/心跳阶段则本次不可打断，等推送回调结束后再操作");
+        OtaOfficialPusher.cancelWatch();
+        OtaPushService.stop(requireContext());
+        setBusy(false);
+        tvStatus.setText("免按键守候已取消");
     }
 
     /**
      * 免按键守候即推：持续探测 10950，一连上就在同一连接里跑完整官方序列
-     * （{@link OtaOfficialPusher}）。P2P 未建组时自动接手扫描。
+     * （{@link OtaOfficialPusher}，AE5/AE5i/AE4/AE7 全车系——系统平台一致）。
+     * P2P 未建组时自动接手扫描。
      */
     private void startOfficialPush(final File pkg) {
         append("=== 免按键官方协议推送 " + pkg.getName() + " (" + pkg.length() + "B) ===");
         append("「传完自动触发刷写」=" + (swAutoflash.isChecked() ? "开（会真的刷写）" : "关（仅送包）"));
+        if (swAutoflash.isChecked()) {
+            append("★ 刷写不可逆：校验请求一到就回 ack ⇒ 车机进 U-Boot —— 确认电量≥25%、P 档、静止");
+        }
         append("提示：先在本页「扫描仪表」连上 P2P 组（仪表当组主），10950 一通就开始");
         OtaSocketPusher.setResolvedCarHost(carHost());
         tvStatus.setText("免按键 · 守候 10950…连上即自动推送");
@@ -1494,6 +1503,9 @@ public final class OtaFragment extends BaseTabFragment
     public void onPushDone(final boolean ok, final String summary) {
         main.post(() -> {
             setBusy(false);
+            if (swOfficialPush != null && swOfficialPush.isChecked()) {
+                swOfficialPush.setChecked(false); // 状态同步：不触发监听
+            }
             if (!swAutoflash.isChecked()) {
                 pb.setProgress(100);
                 tvProgress.setText("100%");
