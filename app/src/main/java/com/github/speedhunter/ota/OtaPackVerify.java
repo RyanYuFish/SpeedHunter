@@ -99,9 +99,20 @@ public final class OtaPackVerify {
     private static final String AE7_10061_FACTORY_SHA256 =
             "11bf5a187449e587f151d28e51d99d1287fbdd327422338370e0481f06504355";
 
-    // dist/flashpack/ae7/v1.0-release/launcher-audit.json
-    private static final String AE7_10061_V10_SHA256 =
-            "ff7d80a8aa5d24d70072551c3d0148f219914996866076a1dc984592eef0d448";
+    /**
+     * AE7 自制包<b>母包血缘</b>登记表（2026-11-25 车主指示：自制固件的安全判定 =
+     * 验证其母包是否为 1.00.48 / 1.00.61 这些经过验证的版本）。
+     *
+     * <p>每行：自制包内层 SHA-256 → 母包说明。母包指纹由 builder 在构建时锚定
+     * （{@code tools/fw/build-ae7-v1x.py} 里 {@code require(digest(parent…) == …)}），
+     * 这里只登记「构建时锚定过的母包」结论 —— 新自制包须以已验证原厂为母包构建，
+     * 并在交付报告里带上构建指纹后于此登记。</p>
+     */
+    private static final String[][] AE7_SELF_BUILT_LINEAGE = {
+            // build-ae7-v10.py：require(digest(factory) == 11bf5a18…)，即母包=原厂 1.00.61
+            {"ff7d80a8aa5d24d70072551c3d0148f219914996866076a1dc984592eef0d448",
+             "自制 v1.0（母包=已验证原厂 SW.1.00.61，builder 构建时锚定，离线 Launcher 审计通过）"},
+    };
 
     // Retained to identify and reject the v1.1 package after the vehicle boot failure.
     private static final String AE7_10061_WITHDRAWN_V11_SHA256 =
@@ -483,21 +494,31 @@ public final class OtaPackVerify {
             // ---- 附加信息：version_info 分区里的包内目标版本 ----
             readPackVersion(r, f);
             if (profile.packSize == AE7_10061_SIZE) {
-                Check identity = new Check("⑦ AE7 SW.1.00.61 包身份");
+                Check identity = new Check("⑦ AE7 包母包血缘（1.00.48/1.00.61 认证）");
                 r.checks.add(identity);
                 String sha256 = digestOfRange(f, 0, r.packSize, "SHA-256");
                 if (!"SW.1.00.61".equals(r.packVersion)) {
                     identity.detail = "包内版本与 AE7 SW.1.00.61 档案不符";
                 } else if (AE7_10061_FACTORY_SHA256.equals(sha256)) {
                     identity.ok = true;
-                    identity.detail = "已核对的 AE7 FB70 原厂包";
-                } else if (AE7_10061_V10_SHA256.equals(sha256)) {
-                    identity.ok = true;
-                    identity.detail = "通过离线 Launcher 审计的 AE7 FB70 自制 v1.0";
+                    identity.detail = "母包即已验证原厂 SW.1.00.61（固件内置门控为权威）";
                 } else if (AE7_10061_WITHDRAWN_V11_SHA256.equals(sha256)) {
                     identity.detail = "AE7 FB70 自制 v1.1 已撤回（实车仪表启动故障），禁止刷入";
                 } else {
-                    identity.detail = "包指纹不在 AE7 FB70 放行名单";
+                    String lineage = null;
+                    for (String[] row : AE7_SELF_BUILT_LINEAGE) {
+                        if (row[0].equals(sha256)) {
+                            lineage = row[1];
+                            break;
+                        }
+                    }
+                    if (lineage != null) {
+                        identity.ok = true;
+                        identity.detail = lineage;
+                    } else {
+                        identity.detail = "自制包未通过母包血缘认证——母包须为已验证的 "
+                                + "SW.1.00.48/1.00.61 原厂（builder 构建时锚定并登记指纹）";
+                    }
                 }
             }
         } finally {

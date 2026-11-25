@@ -1271,7 +1271,7 @@ public final class OtaFragment extends BaseTabFragment
                         + "\nVIN " + (info.vin.isEmpty() ? "—" : info.vin));
                 tvStatus.setText("10950 已连通 · 可推送");
                 append("★ 10950 只是短命窗口，随时可能被网络切换拆掉。"
-                        + "推荐直接点「开始OTA流程」：连上即在同一连接内推完，不回界面。");
+                        + "可改走同级 10086 通道「OTA Update 窗口通道」：连上即在同一连接内推完。");
             } else if (info.ok) {
                 tvLinkStatus.setText("10950 已连通 · 但没读到版本");
                 tvStatus.setText("10950 已连通 · 但没读到版本");

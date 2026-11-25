@@ -247,12 +247,9 @@ public final class OtaOfficialPusher {
                     + "多为固件太旧（AE5i 1.01.15 旧协议家族）或连接被拆。");
             return;
         }
-        if (info.packSize == OtaPackVerify.AE7_10061_SIZE
-                && !"AE7".equals(car.vehicleType) && !"AE7PRO".equals(car.vehicleType)
-                && !"FB70".equals(car.vehicleType)) {
-            cb.onDone(false, "AE7 FB70 SW.1.00.61 包需要 AE7 车型回报，当前车型：" + car.vehicleType);
-            return;
-        }
+        // ★ AE7 车型门不再在客户端预判（2026-11-25 车主指示）：1.00.48/1.00.61 固件
+        //   内置 checkUpgradeRequirements 自己比对项目码与 vehicleType，START code=2
+        //   由下方 gatedStep 按人话提示；自制包安全性由包体检 ⑦ 的母包血缘把关。
         int target = info.targetSw > 0 ? info.targetSw : TARGET_SW;
         if (car.isNewerThan(target) && !opt.allowDowngrade) {
             cb.onLog("✖ 车机版本 SW." + car.sw + " 已高于包内目标 v" + target + " —— 降级推送，已拒绝。");
@@ -403,7 +400,7 @@ public final class OtaOfficialPusher {
         if (!ok) {
             cb.onLog("   ✖ 没收到 0x80000011 版本回包 —— 车机不在新协议 OTA 状态。");
             cb.onLog("     · 确认 P2P 组已建立、仪表是组主（192.168.0.1）");
-            cb.onLog("     · 仍无回包再走下方 OTA Update 窗口 + p2pTool 通道兜底");
+            cb.onLog("     · 仍无回包可改走同级 10086 通道（OTA Update 窗口 + p2pTool，同一等级的路径）");
             return false;
         }
         if (out.code != null && !out.code.isEmpty() && !"1".equals(out.code)) {

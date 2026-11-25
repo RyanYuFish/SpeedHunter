@@ -664,14 +664,14 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="10sp" />
 
-                <!-- p2pTool 通道：OTA Update 模式下真正能写包，已是主通道 -->
+                <!-- p2pTool 通道：OTA Update 模式下真正能写包，与 10950 免按键同级 -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_p2ptool_watch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:enabled="false"
-                    android:text="开始OTA流程（推荐 · 连上即自动推）"
+                    android:text="OTA Update 窗口通道（10086 · 连上即自动推）"
                     app:icon="@drawable/ic_flash" />
 
                 <com.google.android.material.button.MaterialButton

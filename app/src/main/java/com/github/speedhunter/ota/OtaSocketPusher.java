@@ -1517,12 +1517,9 @@ public final class OtaSocketPusher {
                     + "车机多半不在 OTA 状态（OTA Update 浮窗 / 电量 / 10950 是否已被网络切换拆掉）。");
             return;
         }
-        if (info.packSize == OtaPackVerify.AE7_10061_SIZE
-                && !"AE7".equals(car.vehicleType) && !"AE7PRO".equals(car.vehicleType)
-                && !"FB70".equals(car.vehicleType)) {
-            cb.onDone(false, "AE7 FB70 SW.1.00.61 包需要 AE7 车型回报，当前车型：" + car.vehicleType);
-            return;
-        }
+        // ★ AE7 车型门不再在客户端预判（2026-11-25 车主指示）：1.00.48/1.00.61 固件
+        //   内置 checkUpgradeRequirements 会自己比对项目码与 vehicleType（START code=2），
+        //   车机拒绝时按其拒绝码提示即可；自制包的母包血缘在包体检 ⑦ 里把关。
 
         // ★ 降级基准优先用「包内目标版本」（version_info 的 CustomerVersion 末段），
         //   解析不出才退回全局 TARGET_SW。2026-11-22：AE7 1.00.48 原厂包走这条路 ——
