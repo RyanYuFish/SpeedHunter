@@ -1,3 +1,28 @@
+## 5.2.15 (vc162) — 2026-11-25
+
+### OTA 免按键推送：复刻官方 App 的 10950 协议（AE7 家族新固件）
+
+- **新通道 `OtaOfficialPusher`**：按 docs/107（官方 OTA 触发方式总纲）与 docs/108（车主
+  hook 日志成功实证）实现官方 App 同款推送序列——cmd7 复位 → 版本协商 0x10000011 →
+  START（车型/降级门）→ cmd6 进度（DATA 通道）→ PREPARE → DATA 64KiB×N → END（空载荷）→
+  1Hz cmdFF 心跳等车机校验请求 cmd4 → 回空载荷 0x80000004 → 车机 U-Boot 刷写。
+  **全程无需按键组合 / OTA Update 隐藏窗口 / 投屏**（免按键 = 官方路径 B 的本质）。
+- **帧格式定案**（多源交叉：hook 日志帧算术 + 车端 Ghidra 反编译 rectData/wirteOtaData）：
+  10 字节头 `[0]=0x01 [1]=通道 [2..5]=cmd BE [6..9]=载荷长 BE`；DATA 载荷 64KiB=65536
+  （1597×65536+34877=104,695,869 分毫不差）；cmd6 必须发 DATA 通道（rectData [1]==0
+  分支才进 otaDownloadProgressMessage）。旧 `OtaSocketPusher` 的 `[0]=0x00`/4KiB 块/
+  END 带载荷均不改——旧通道按原样保留。
+- **门控对齐车机真实语义**（Ghidra checkUpgradeRequirements / checkOtaVerifyRequirements）：
+  每步 ACK 硬门控 `code=="1"`（2=车型 3=非P档 4=有车速 5=电量<20；cmd4 5/6/7 同族），
+  车机 ACK×2 双帧按官方行为容忍（第一帧判定）；cmd7 复位为软门控（清上一场会话残留，
+  无回包不阻断）；降级门、AE7 .61 车型门、六项检查 preflight、zipMd5 复检与旧通道同门槛。
+- **UI**：OTA 推送卡新增「免按键推送（新仪表 · 官方协议）」按钮（确认弹窗摊开通道/格式/
+  序列/红线），复用「传完自动触发刷写」「允许降级」两开关；`OtaPushService` 新增
+  `startOfficialWatchPush` 前台服务路由；未建 P2P 组时自动接手扫描；完成文案协议中立化
+  （官方协议=车机等校验 ack，旧通道=等 OTA Update 浮窗确认）。
+- 编译：`assembleDebug` 通过。**未做实车验证**——预期由车主按 docs/107 流程在 AE7 上验收
+  （先「扫描仪表」建组，再免按键推送）。
+
 ## 5.2.14 (vc161) — 2026-11-25
 
 - 已发布版本曾允许推送 AE7 FB70 自制 v1.1。2026-11-25 收到实车仪表启动故障报告后，工作区源码已撤回该包的放行。

@@ -47,3 +47,6 @@
 疑在刷写中**禁止反复上电**（串口 `ttyS0 @921600`，`ispsp update usb|mmc|nvm 0|1|2`）。
 
 源码：`ui/OtaActivity`、`ota/OtaPackVerify`、`ota/OtaPushService`、`ota/OtaSocketPusher`、`ota/OtaP2pToolPusher`
+
+新固件（AE7 家族）走 [ota-official-push.md](ota-official-push.md) 的免按键 10950 通道；本页
+10086 通道仍是 AE5i 旧固件（OTA Update 窗口）的主路径。

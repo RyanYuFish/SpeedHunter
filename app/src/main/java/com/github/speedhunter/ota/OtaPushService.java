@@ -33,6 +33,8 @@ public final class OtaPushService extends android.app.Service {
     public static final String ACTION_START = "com.github.speedhunter.ota.PUSH_START";
     public static final String ACTION_PROBE = "com.github.speedhunter.ota.PROBE_10950";
     public static final String ACTION_WATCH_PUSH = "com.github.speedhunter.ota.WATCH_PUSH";
+    public static final String ACTION_OFFICIAL_WATCH_PUSH =
+            "com.github.speedhunter.ota.OFFICIAL_WATCH_PUSH";
     public static final String ACTION_STOP = "com.github.speedhunter.ota.PUSH_STOP";
 
     public static final String EXTRA_FILE = "file";
@@ -65,8 +67,13 @@ public final class OtaPushService extends android.app.Service {
     private volatile boolean running;
     private volatile boolean probeRunning;
     private volatile boolean watchMode;
+    /** 免按键官方协议（OtaOfficialPusher，AE7 家族新固件）而非旧 socket_l 序列。 */
+    private volatile boolean official;
 
     private String watchTitle() {
+        if (official) {
+            return "免按键 OTA · 守候 10950 · 连上即推送";
+        }
         return watchMode ? "守候 10950 · 连上即推送" : "正在推送固件到车机";
     }
 
@@ -106,6 +113,22 @@ public final class OtaPushService extends android.app.Service {
                                       boolean autoFlash) {
         Intent i = new Intent(ctx, OtaPushService.class);
         i.setAction(ACTION_WATCH_PUSH);
+        i.putExtra(EXTRA_FILE, filePath);
+        i.putExtra(EXTRA_ALLOW_DOWNGRADE, allowDowngrade);
+        i.putExtra(EXTRA_AUTO_FLASH, autoFlash);
+        ctx.startForegroundService(i);
+    }
+
+    /**
+     * <b>免按键守候即推（官方协议）</b>：前台服务持续探测 10950，连上即在同一连接内
+     * 跑完整官方序列（cmd7 复位 → 版本 → START → cmd6 → PREPARE → DATA 64KiB×N →
+     * END → 1Hz 心跳等 cmd4 → 回 ack）。AE7 家族新固件 10950 常驻，<b>无需</b>
+     * 按键组合 / OTA Update 隐藏窗口 / 投屏（docs/107、docs/108 实证）。
+     */
+    public static void startOfficialWatchPush(Context ctx, String filePath,
+                                              boolean allowDowngrade, boolean autoFlash) {
+        Intent i = new Intent(ctx, OtaPushService.class);
+        i.setAction(ACTION_OFFICIAL_WATCH_PUSH);
         i.putExtra(EXTRA_FILE, filePath);
         i.putExtra(EXTRA_ALLOW_DOWNGRADE, allowDowngrade);
         i.putExtra(EXTRA_AUTO_FLASH, autoFlash);
@@ -157,9 +180,13 @@ public final class OtaPushService extends android.app.Service {
         }
 
         final String path = intent == null ? null : intent.getStringExtra(EXTRA_FILE);
-        final boolean watch = ACTION_WATCH_PUSH.equals(action);
+        final boolean officialAction = ACTION_OFFICIAL_WATCH_PUSH.equals(action);
+        final boolean watch = officialAction || ACTION_WATCH_PUSH.equals(action);
         watchMode = watch;
-        if (watch) {
+        official = officialAction;
+        if (officialAction) {
+            startForeground(NOTIF_ID, notify(0, 0, "免按键 · 守候 10950…连上即自动推送"));
+        } else if (watch) {
             startForeground(NOTIF_ID, notify(0, 0, "守候 10950…连上即自动推送"));
         } else {
             startForeground(NOTIF_ID, notify(0, 0, "准备中…"));
@@ -182,7 +209,7 @@ public final class OtaPushService extends android.app.Service {
                 intent != null && intent.getBooleanExtra(EXTRA_AUTO_FLASH, false);
 
         running = true;
-        startPush(f, watch, known, allowDowngrade, autoFlash);
+        startPush(f, watch, officialAction, known, allowDowngrade, autoFlash);
         return START_NOT_STICKY;
     }
 
@@ -219,7 +246,7 @@ public final class OtaPushService extends android.app.Service {
         });
     }
 
-    private void startPush(final java.io.File f, final boolean watch,
+    private void startPush(final java.io.File f, final boolean watch, final boolean official,
                             final OtaSocketPusher.PkgInfo known, final boolean allowDowngrade,
                             final boolean autoFlash) {
         new Thread(new Runnable() {
@@ -253,13 +280,17 @@ public final class OtaPushService extends android.app.Service {
                 opt.pkg = known;
                 opt.allowDowngrade = allowDowngrade;
                 opt.autoFlash = autoFlash;
-                if (watch) {
+                if (official) {
+                    // 免按键官方协议：cmd7 复位 → 版本 → START → cmd6 → PREPARE →
+                    // DATA 64KiB×N → END → 1Hz 心跳等 cmd4 → 回 ack（docs/108 实证序列）
+                    OtaOfficialPusher.pushWhenReady(f, opt, cb);
+                } else if (watch) {
                     OtaSocketPusher.pushWhenReady(f, opt, cb);
                 } else {
                     OtaSocketPusher.push(f, opt, cb);
                 }
             }
-        }, watch ? "ota-watch-svc" : "ota-push-svc").start();
+        }, watch ? (official ? "ota-official-svc" : "ota-watch-svc") : "ota-push-svc").start();
     }
 
     private void done(boolean ok, String summary) {
