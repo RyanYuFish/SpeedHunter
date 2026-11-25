@@ -1,3 +1,27 @@
+## 5.2.19 (vc166) — 2026-11-25
+
+### 10950 免按键改「点击触发」+ 单 BIN 直推 + 推送按钮文案随通道/刷写动态化
+
+- **免按键开关变成纯通道选择器（m03003-1）**：`OtaSettingsActivity` 不再校验选包、
+  不再启动守候——开关只写 `ota_official_channel` prefs；OFF 时仅 cancelWatch 退出等待段。
+  选包与六项检查回归到点击推送按钮那一刻确认（官方 App 语义：一切动作由「立即升级」
+  按钮发起）。
+- **整链点击触发（m03003-3）**：推送按钮点击按 `officialChannel` 分流
+  confirmOfficialPush()（10950）或 confirmP2pToolWatchPush()（10086）。
+  `startOfficialWatchPush` 全仓唯一调用点=两个确认弹窗的 positive——不再存在
+  Wi-Fi Direct 连上即开推的路径；守候打包提前到点击后、建组前（preparePushFile），
+  连上 10950 即刻起帧。
+- **按钮文案动态化（m03003-2）**：`btn_p2pToolWatch` 刷新时 setText——
+  「推送与刷写 / 推送」×「免按键 10950 · 官方协议 / 默认 10086 · OTA Update 窗口」
+  四态组合，进设置页切开关回来 onResume 即刷。
+- **单 BIN 直推（m03003-4）**：`OtaPackVerify.isRawPack`（GEMINI 魔数 + ≥0x400）让裸
+  BIN 过六项门控（OtaSocketPusher 同步换 verifyAny，10086 也收裸包）；
+  `OtaOfficialPusher.wrapPackAsZip` 把裸 BIN 包成官方同款单条目 zip（<名>.ota.zip，
+  本地同目录）再走 START/DATA——车端解包链路不变。参考包
+  `instruction/GEMINI_PACK_card_kw_ecfull_ec60_anm_mcu_mileage_20261118_163349.bin`
+  命中 AE5i 档。
+- 构建：debug + release BUILD SUCCESSFUL（speedhunter-v5.2.19.apk）。**未实车**。
+
 ## 5.2.18 (vc165) — 2026-11-25
 
 ### OTA 推送设置收进二级页 + 10086 默认与 10950 兜底弹窗

@@ -285,7 +285,8 @@ public final class OtaSocketPusher {
             return info;
         }
         try {
-            info.verify = OtaPackVerify.verifyZip(f, stage);
+            // m03003：门控统一入口 —— 升级 zip 与裸 GEMINI_PACK.BIN 都能过六项检查。
+            info.verify = OtaPackVerify.verifyAny(f, stage);
             info.packSize = info.verify.packSize;
             info.packMd5 = info.verify.packMd5;
             info.packVersion = info.verify.packVersion;

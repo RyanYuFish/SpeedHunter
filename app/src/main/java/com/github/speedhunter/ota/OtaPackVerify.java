@@ -249,6 +249,43 @@ public final class OtaPackVerify {
     }
 
     /**
+     * 识别「输入本身就是裸 {@code GEMINI_PACK.BIN}」的单 BIN 包（m03003）。
+     *
+     * <p>只看两个硬事实：文件够长（至少容纳 {@code 0x400} 头部）、开头六字节是
+     * {@code GEMINI} 魔数。识别成裸包后门控直接对本体跑六项检查，
+     * 10950 通道推送时再包成官方同款单条目 zip。</p>
+     */
+    public static boolean isRawPack(File f) {
+        if (f == null || !f.isFile() || f.length() < 0x400) {
+            return false;
+        }
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            byte[] head = new byte[MAGIC.length()];
+            raf.readFully(head);
+            return MAGIC.equals(new String(head, java.nio.charset.StandardCharsets.ISO_8859_1));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 门控统一入口（m03003）：升级<b>zip</b> 与裸 {@code GEMINI_PACK.BIN} 都收。
+     *
+     * <p>裸 BIN 直接对本体跑六项检查（不再要求 zip 容器）；zip 走
+     * {@link #verifyZip(File, Progress)} 原路径。选包入口不再因「不是 zip」
+     * 把合法整车 BIN 拦在门外。</p>
+     *
+     * @param progress 可为 null；每步回调一行（用于界面进度提示）
+     * @throws Exception 打不开 / 内层缺失 / 大小异常
+     */
+    public static Result verifyAny(File f, Progress progress) throws Exception {
+        if (isRawPack(f)) {
+            return verifyPack(f, progress);
+        }
+        return verifyZip(f, progress);
+    }
+
+    /**
      * 校验一个升级<b>zip</b>（自动解出内层 {@code GEMINI_PACK.BIN} 后验）。
      *
      * @param progress 可为 null；每步回调一行（用于界面进度提示）
@@ -284,10 +321,14 @@ public final class OtaPackVerify {
      * 对外暴露：从升级 zip 解出内层裸 {@code GEMINI_PACK.BIN}。
      *
      * <p>10086 通道（{@link OtaP2pToolPusher}）需要裸包，而 10950 用整个 zip，
-     * 两者格式不同，所以这里把容器检查过的解包结果直接给出去，避免各写一套。</p>
+     * 两者格式不同，所以这里把容器检查过的解包结果直接给出去，避免各写一套。
+     * m03003：输入已经是裸 BIN 时直接返回本体（10086 本来就收裸包）。</p>
      */
-    public static File extractInnerPack(File zip) throws Exception {
-        return extractPack(zip);
+    public static File extractInnerPack(File zipOrBin) throws Exception {
+        if (isRawPack(zipOrBin)) {
+            return zipOrBin;
+        }
+        return extractPack(zipOrBin);
     }
 
     private static File extractPack(File zip) throws Exception {

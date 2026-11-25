@@ -72,7 +72,7 @@ public final class OtaPushService extends android.app.Service {
 
     private String watchTitle() {
         if (official) {
-            return "免按键 OTA · 守候 10950 · 连上即推送";
+            return "免按键 OTA · 守候 10950 · 连上即推送（本次由按钮触发）";
         }
         return watchMode ? "守候 10950 · 连上即推送" : "正在推送固件到车机";
     }
@@ -186,7 +186,7 @@ public final class OtaPushService extends android.app.Service {
         watchMode = watch;
         official = officialAction;
         if (officialAction) {
-            startForeground(NOTIF_ID, notify(0, 0, "免按键 · 守候 10950…连上即自动推送"));
+            startForeground(NOTIF_ID, notify(0, 0, "免按键 · 守候 10950…连上即推送（m03003：整链由按钮点击触发）"));
         } else if (watch) {
             startForeground(NOTIF_ID, notify(0, 0, "守候 10950…连上即自动推送"));
         } else {

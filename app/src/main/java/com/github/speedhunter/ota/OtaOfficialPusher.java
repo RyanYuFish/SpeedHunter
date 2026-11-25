@@ -3,7 +3,9 @@ package com.github.speedhunter.ota;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -12,6 +14,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.json.JSONObject;
 
@@ -142,6 +146,15 @@ public final class OtaOfficialPusher {
                 cb.onLog("· 若 10950 拒连：确认 P2P 已连上仪表（本页「扫描仪表」→ 点设备行连接），"
                         + "仪表是组主（192.168.0.1）");
                 watchCancelled = false;
+                // m03003：单 BIN 先包成官方同款 zip —— 在守候/连车之前做好，
+                // 连上 10950 即零打包等待（车机不会干等一条已建连接）。
+                File pushFile;
+                try {
+                    pushFile = preparePushFile(file, cb);
+                } catch (Exception e) {
+                    cb.onDone(false, "裸 BIN 打包官方 zip 失败：" + e);
+                    return;
+                }
                 long deadline = System.currentTimeMillis() + OtaSocketPusher.VEHICLE_WATCH_MS;
                 long lastLog = 0;
                 while (System.currentTimeMillis() < deadline) {
@@ -168,7 +181,7 @@ public final class OtaOfficialPusher {
                         try {
                             cb.onLog("★ " + h + ":" + CAR_PORT + " 已连上（源 " + src
                                     + "）—— 立即开始官方协议推送");
-                            runPushOnLink(link, h, file, opt, cb);
+                            runPushOnLink(link, h, pushFile, opt, cb);
                             return;
                         } catch (Exception e) {
                             cb.onLog("   ! 推送异常：" + e);
@@ -200,12 +213,14 @@ public final class OtaOfficialPusher {
             public void run() {
                 Link link = null;
                 try {
+                    // m03003：单 BIN 先包成官方同款 zip（连车之前做好）。
+                    File pushFile = preparePushFile(file, cb);
                     String ip = localIpForHost(carHostFirst());
                     cb.onLog(ip != null ? "源地址绑 " + ip : "⚠ 未找到车机网段本机地址，用系统默认路由");
                     link = Link.connect(carHostFirst(), ip, 8000);
                     cb.onLog("已连接 " + link.s.getLocalSocketAddress()
                             + " → " + link.s.getRemoteSocketAddress());
-                    runPushOnLink(link, carHostFirst(), file, opt, cb);
+                    runPushOnLink(link, carHostFirst(), pushFile, opt, cb);
                 } catch (Exception e) {
                     cb.onDone(false, "连接失败：" + e);
                 } finally {
@@ -232,8 +247,18 @@ public final class OtaOfficialPusher {
             cb.onDone(false, "包体检未通过，未发送任何数据");
             return;
         }
-        long size = info.size;
-        String digest = info.zipMd5;
+        // m03003：单 BIN 包直推 10950 —— 车机收到后固定 unzip 到
+        // /media/flash/userdata/，所以先把裸 GEMINI_PACK.BIN 包成官方同款
+        // 「单条目 GEMINI_PACK.BIN」zip 再推（官方 1.6.0 包即此形状）。
+        File pushFile = file;
+        if (OtaPackVerify.isRawPack(file)) {
+            pushFile = wrapPackAsZip(file, cb);
+        }
+        long size = pushFile.length();
+        String digest = pushFile == file ? info.zipMd5 : md5Of(pushFile);
+        if (pushFile != file) {
+            cb.onLog("  推送体 : 裸 BIN 已包成官方同款单条目 zip（" + size + " 字节）");
+        }
         cb.onLog("  落盘名 : update.zip（车机写死 /media/flash/userdata/update.zip）");
         cb.onLog("  块长   : " + CHUNK + "（共 " + ((size + CHUNK - 1) / CHUNK) + " 帧，官方实证值）");
 
@@ -286,7 +311,7 @@ public final class OtaOfficialPusher {
 
         // ⑥ DATA ×N（64KiB/帧，DATA 通道）
         cb.onLog("→ 传输数据 …");
-        InputStream in = new FileInputStream(file);
+        InputStream in = new FileInputStream(pushFile);
         try {
             byte[] buf = new byte[CHUNK];
             int last = 0;
@@ -868,6 +893,57 @@ public final class OtaOfficialPusher {
             return "无路由";
         }
         return e == null ? "连接失败" : e.getClass().getSimpleName();
+    }
+
+    /**
+     * m03003：推送体定形 —— 裸 {@code GEMINI_PACK.BIN} 包成官方同款「单条目 zip」，
+     * 否则原样返回。放在<b>守候/连车之前</b>做：连上 10950 后零打包等待。
+     */
+    private static File preparePushFile(File file, OtaSocketPusher.Callback cb) throws Exception {
+        if (!OtaPackVerify.isRawPack(file)) {
+            return file;
+        }
+        return wrapPackAsZip(file, cb);
+    }
+
+    /**
+     * m03003：把裸 {@code GEMINI_PACK.BIN} 包成官方同款「单条目 zip」。
+     *
+     * <p>车端 unZIPPackage 写死 {@code unzip … update.zip … /media/flash/userdata/}，
+     * 所以 10950 通道必须送 zip 容器；官方 1.6.0 包就是「单条目 GEMINI_PACK.BIN」
+     * 的 deflate 压缩（104.7MB zip ↔ 126.4MB BIN 实证）。产物写在源文件同目录
+     * {@code <名>.ota.zip}，1 MiB 缓冲流式拷贝，失败直接终止本次推送。</p>
+     */
+    private static File wrapPackAsZip(File bin, OtaSocketPusher.Callback cb) throws Exception {
+        File out = new File(bin.getParentFile(), bin.getName() + ".ota.zip");
+        InputStream in = new FileInputStream(bin);
+        try {
+            OutputStream fos = new FileOutputStream(out);
+            try {
+                ZipOutputStream zos = new ZipOutputStream(fos);
+                try {
+                    ZipEntry entry = new ZipEntry("GEMINI_PACK.BIN");
+                    entry.setSize(bin.length());
+                    zos.putNextEntry(entry);
+                    byte[] buf = new byte[1 << 20];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        zos.write(buf, 0, n);
+                    }
+                    zos.closeEntry();
+                    zos.finish();
+                } finally {
+                    closeQuietly(zos);
+                }
+            } finally {
+                closeQuietly(fos);
+            }
+        } finally {
+            closeQuietly(in);
+        }
+        safeLog(cb, "  打包   : %s（单条目 GEMINI_PACK.BIN，deflate）→ %d 字节",
+                out.getName(), out.length());
+        return out;
     }
 
     private static String md5Of(File f) {

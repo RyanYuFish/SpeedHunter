@@ -537,8 +537,9 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
-                <!-- 三个推送开关（允许降级 / 仅推包 / 免按键 OTA）在顶栏「推送设置」里 -->
-
+                <!-- 三个推送开关（允许降级 / 仅推包 / 免按键 OTA 通道）在顶栏「推送设置」里；
+                     按钮文案由 refreshPushButtons() 动态刷（触发刷写开=「推送与刷写」，
+                     通道随免按键开关：10950 官方协议 / 10086 OTA Update 窗口） -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_p2ptool_watch"
                     android:layout_width="match_parent"

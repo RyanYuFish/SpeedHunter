@@ -71,8 +71,9 @@ public final class OtaFragment extends BaseTabFragment
     private TextView tvSubtitle;
     private com.google.android.material.progressindicator.LinearProgressIndicator pb;
     private View btnPick, btnSha256, btnOpenWifi, btnDiag;
-    /** 守候即推按钮 —— 连上仪表后自动等服务 OPEN 并推包（主通道的一键形态）。 */
-    private View btnP2pToolWatch;
+    /** 守候即推按钮 —— 连上仪表后自动等服务 OPEN 并推包（主通道的一键形态）。
+     * m03003：文案动态刷（「推送 / 推送与刷写」+ 当前通道），所以是 Button 而非 View。 */
+    private com.google.android.material.button.MaterialButton btnP2pToolWatch;
     /** 10086 LOG 只读取证按钮 —— 判定「刷写为何没发生」的唯一手段。 */
     private View btnP2pToolLog;
     private com.google.android.material.button.MaterialButton btnP2pScan, btnP2pDisconnect;
@@ -130,7 +131,8 @@ public final class OtaFragment extends BaseTabFragment
         btnSha256 = root.findViewById(R.id.btn_sha256);
         btnOpenWifi = root.findViewById(R.id.btn_open_wifi);
         btnDiag = root.findViewById(R.id.btn_diag);
-        btnP2pToolWatch = root.findViewById(R.id.btn_p2ptool_watch);
+        btnP2pToolWatch = (com.google.android.material.button.MaterialButton)
+                root.findViewById(R.id.btn_p2ptool_watch);
         btnP2pToolLog = root.findViewById(R.id.btn_p2ptool_log);
         btnP2pScan = root.findViewById(R.id.btn_p2p_scan);
         btnP2pDisconnect = root.findViewById(R.id.btn_p2p_disconnect);
@@ -205,9 +207,16 @@ public final class OtaFragment extends BaseTabFragment
             updateP2pButtons();
         });
 
-        // ④ 推送与刷写 —— 三个开关在 OtaSettingsActivity 二级页；本页只留 p2pTool（OTA Update 窗口）
+        // ④ 推送与刷写 —— 开关在 OtaSettingsActivity 二级页；m03003 起「免按键 OTA」
+        //    开关只选通道：开=按钮走 10950 官方协议（点击才触发整链），关=走 10086 默认。
         if (btnP2pToolWatch != null) {
-            btnP2pToolWatch.setOnClickListener(v -> confirmP2pToolWatchPush());
+            btnP2pToolWatch.setOnClickListener(v -> {
+                if (OtaSettings.officialChannel(requireContext())) {
+                    confirmOfficialPush();
+                } else {
+                    confirmP2pToolWatchPush();
+                }
+            });
         }
         if (btnP2pToolLog != null) {
             btnP2pToolLog.setOnClickListener(v -> p2pToolLog());
@@ -705,10 +714,21 @@ public final class OtaFragment extends BaseTabFragment
         boolean ok = hasPkg && pickedInfo.pushable() && !busy;
         if (btnP2pToolWatch != null) {
             btnP2pToolWatch.setEnabled(ok && !busy);
+            // m03003：文案随两个开关实时变 —— 触发刷开=「推送与刷写」；通道随免按键开关。
+            btnP2pToolWatch.setText(pushButtonText());
         }
         if (hasPkg && !pickedInfo.pushable()) {
             append("（推包已禁用：六项检查未过，见上方包自检结论）");
         }
+    }
+
+    /** m03003：推送按钮文案 = 触发动词（推送/推送与刷写）+ 当前通道（设置页免按键开关）。 */
+    private String pushButtonText() {
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        final boolean official = OtaSettings.officialChannel(requireContext());
+        final String verb = flash ? "推送与刷写" : "推送";
+        final String channel = official ? "免按键 10950 · 官方协议" : "默认 10086 · OTA Update 窗口";
+        return verb + "（" + channel + "）";
     }
 
     /**
@@ -798,9 +818,50 @@ public final class OtaFragment extends BaseTabFragment
     // ==================== 免按键 OTA（10950 官方协议 · 全车系） ====================
 
     /**
+     * m03003：免按键通道确认闸（推送按钮在「免按键」开关开时的入口）。
+     *
+     * <p>对齐官方 App 时序：<b>本确认按钮被点下才开始整链</b>（自动建组 → 连上
+     * 10950 → 官方序列推送）。选包与六项检查仍是硬前提；裸 GEMINI_PACK.BIN
+     * 单 BIN 包也收（推送前自动包成官方同款单条目 zip）。</p>
+     */
+    private void confirmOfficialPush() {
+        final File pkg = picked;
+        if (pkg == null) {
+            append("还没选包 —— 先「选择文件」并用六项检查确认包自洽");
+            return;
+        }
+        if (pickedInfo == null) {
+            append("开始OTA流程前必须先过六项检查（点「选择文件」后会自动跑）");
+            return;
+        }
+        if (!pickedInfo.pushable()) {
+            append("✖ 六项检查没过，禁止推包（会半刷变砖）");
+            append(pickedInfo.summary());
+            return;
+        }
+        final boolean flash = OtaSettings.autoFlash(requireContext());
+        final String rawNote = OtaPackVerify.isRawPack(pkg)
+                ? "\n单 BIN 包：推送前自动包成官方同款单条目 zip" : "";
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(flash ? "推送与刷写 确认" : "免按键推送 确认")
+                .setMessage("通道：10950 免按键（官方协议，全车系）\n"
+                        + "地址：192.168.0.1:10950（仪表为组主）\n"
+                        + "包名：" + pkg.getName() + rawNote + "\n"
+                        + "触发：点下方按钮才开始整链（自动建组 → 连上 → 推送）\n"
+                        + (flash
+                        ? "★ 传完自动触发刷写，不可逆。电量≥25%、P 档、静止。"
+                        : "「仅推包」= 开：只把包送进车机，不刷写。"))
+                .setNegativeButton("取消", null)
+                .setPositiveButton(flash ? "开始推送与刷写" : "开始送包",
+                        (d, w) -> startOfficialPush(pkg))
+                .show();
+    }
+
+    /**
      * 免按键守候即推：持续探测 10950，一连上就在同一连接里跑完整官方序列
      * （{@link OtaOfficialPusher}，AE5/AE5i/AE4/AE7 全车系——系统平台一致）。
-     * P2P 未建组时自动接手扫描。
+     * P2P 未建组时自动接手扫描。m03003：入口=推送按钮（或 10086 失败兜底弹窗），
+     * 点击后才开始整链。
      */
     private void startOfficialPush(final File pkg) {
         append("=== 免按键推送 " + pkg.getName() + " (" + pkg.length() + "B) ===");
@@ -1466,6 +1527,11 @@ public final class OtaFragment extends BaseTabFragment
     public void onPushDone(final boolean ok, final String summary) {
         main.post(() -> {
             setBusy(false);
+            // m03003：守候结束，自动建组循环（autoP2pTick）随之停，不再悬空扫描。
+            probeActive = false;
+            if (main != null) {
+                main.removeCallbacks(autoP2pTick);
+            }
             if (!OtaSettings.autoFlash(requireContext())) {
                 pb.setProgress(100);
                 tvProgress.setText("100%");
@@ -1524,6 +1590,8 @@ public final class OtaFragment extends BaseTabFragment
         if (OtaPushService.isProbeRunning()) {
             OtaPushService.setSink(this);
         }
+        // m03003：设置页开关（仅推包/免按键通道）可能刚被改过，回本页刷新按钮文案。
+        refreshPushButtons();
     }
 
     @Override

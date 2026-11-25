@@ -13,11 +13,17 @@ import android.content.SharedPreferences;
  * <p>用默认 SharedPreferences（与 TuneActivity 的 prefs() 同一个文件）。
  * 默认值取向：<b>安全侧</b>——仅推包默认开（刷写必须显式关掉这个开关才触发）、
  * 允许降级默认关、免按键默认关。</p>
+ *
+ * <p>m03003 起「免按键 OTA」开关是<b>纯通道选择器</b>：开关只决定推送按钮走
+ * 10950 官方协议还是 10086 旧协议，<b>不启动任何守候</b>，也不需要先选包；
+ * 整链（建组 → 连上 → 推送）只在推送页按钮被点击后才触发（官方 App 时序）。</p>
  */
 public final class OtaSettings {
 
     private static final String KEY_ALLOW_DOWNGRADE = "ota_allow_downgrade";
     private static final String KEY_PUSH_ONLY = "ota_push_only";
+    /** m03003：10950 免按键通道选择（推送按钮走哪条协议），默认关=走 10086。 */
+    private static final String KEY_OFFICIAL = "ota_official_channel";
     /** 推送页最后选定的包（已拷到私有缓存，进程存活期内可直读）+ 六项检查结论。 */
     private static final String KEY_PICKED_PATH = "ota_picked_path";
     private static final String KEY_PICKED_OK = "ota_picked_ok";
@@ -50,6 +56,21 @@ public final class OtaSettings {
     /** 推送完自动触发刷写 = 「仅推包」开关的反相。 */
     public static boolean autoFlash(Context c) {
         return !pushOnly(c);
+    }
+
+    /**
+     * m03003：免按键 10950 官方协议通道是否启用。
+     *
+     * <p>开 = 推送按钮走 {@code OtaOfficialPusher}（10950 免按键）；关 = 走
+     * {@code OtaSocketPusher}（10086 OTA Update 窗口）。只改按钮路由，不启动
+     * 任何服务/守候——触发权在推送页的按钮点击上。</p>
+     */
+    public static boolean officialChannel(Context c) {
+        return prefs(c).getBoolean(KEY_OFFICIAL, false);
+    }
+
+    static void setOfficialChannel(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_OFFICIAL, on).apply();
     }
 
     /**
