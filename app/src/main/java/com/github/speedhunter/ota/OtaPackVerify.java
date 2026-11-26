@@ -112,11 +112,13 @@ public final class OtaPackVerify {
             // build-ae7-v10.py：require(digest(factory) == 11bf5a18…)，即母包=原厂 1.00.61
             {"ff7d80a8aa5d24d70072551c3d0148f219914996866076a1dc984592eef0d448",
              "自制 v1.0（母包=已验证原厂 SW.1.00.61，builder 构建时锚定，离线 Launcher 审计通过）"},
+            {"7db85ed117ecae2f4029e0c04fa7848d0ba33c852ca85fa9dba3f6eac3077ea9",
+             "自制 v1.1（母包=已验证原厂 SW.1.00.61，离线 Launcher 审计通过；"
+                     + "实车 OTA 重启曾无背光，12 V 断电后正常启动）"},
+            {"f14420ae581fa97780fdd8ec7c40413e320d91b1b278666fa62b026ec5dde17d",
+             "自制 v1.2（母包=已验证原厂 SW.1.00.61，v1.1 SSH /etc/shells 修复；"
+                     + "Launcher 离线审计通过，实车 SSH 与暖启待验证）"},
     };
-
-    // Retained to identify and reject the v1.1 package after the vehicle boot failure.
-    private static final String AE7_10061_WITHDRAWN_V11_SHA256 =
-            "7db85ed117ecae2f4029e0c04fa7848d0ba33c852ca85fa9dba3f6eac3077ea9";
 
     /** 已建档的整车包。AE5i 档（10/06、10/08、10/17 三次实测一致）+ AE7 档（2026-11-22 实测）。 */
     private static final PackProfile[] KNOWN_PACK_PROFILES = {
@@ -543,8 +545,6 @@ public final class OtaPackVerify {
                 } else if (AE7_10061_FACTORY_SHA256.equals(sha256)) {
                     identity.ok = true;
                     identity.detail = "母包即已验证原厂 SW.1.00.61（固件内置门控为权威）";
-                } else if (AE7_10061_WITHDRAWN_V11_SHA256.equals(sha256)) {
-                    identity.detail = "AE7 FB70 自制 v1.1 已撤回（实车仪表启动故障），禁止刷入";
                 } else {
                     String lineage = null;
                     for (String[] row : AE7_SELF_BUILT_LINEAGE) {
