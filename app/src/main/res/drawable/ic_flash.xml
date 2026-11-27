@@ -4,7 +4,7 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- flash（闪电：自制固件刷写 / OTA） -->
+    <!-- flash（闪电：OTA 推送 / 刷写） -->
     <path
         android:fillColor="#FF000000"
         android:pathData="M7 2v11h3v9l7-12h-4l4-8z" />

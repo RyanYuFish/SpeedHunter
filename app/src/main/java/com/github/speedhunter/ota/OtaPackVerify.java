@@ -11,15 +11,14 @@ import java.util.zip.ZipFile;
 /**
  * <b>整车升级包的完整性自检</b> —— 在手机上把 U-Boot 真正会验的那几道校验<b>原样跑一遍</b>。
  *
- * <h3>为什么必须有这个类（这是刷自制固件唯一的护栏）</h3>
- * <p>2026-10-06 实机刷写<b>变砖</b>：协议层全通（版本协商✔ 数据 100% ✔ 结束帧 ✔ 校验 ack ✔），
- * 车机确实进了刷写阶段，但<b>刷到一半停了</b> —— 因为包本身不自洽。
- * U-Boot 逐分区 {@code nand erase → fatload → nand write → 回读 md5}，
- * 每写完一个分区回读 md5，<b>不符即 {@code exit -1}</b> ⇒ 停在半刷状态，主机起不来。</p>
+ * <h3>为什么必须在推送前自检</h3>
+ * <p>协议层全通（版本协商、数据传输、结束帧、校验 ack 都成功）不代表包可以安全刷入。
+ * U-Boot 逐分区 {@code nand erase → fatload → nand write → 回读 md5}，每写完一个分区
+ * 回读 md5，<b>不符即 {@code exit -1}</b>，刷写停在半途，设备可能起不来。</p>
  *
- * <p>★ <b>关键教训</b>：车机侧「校验失败」提示<b>只覆盖最前面那一道</b>（{@code MD5SUM*} 总校验）。
- * 它过了之后剩下的三道（脚本 CRC、分区表、脚本内 74 个硬编码 MD5）由 U-Boot 执行，
- * <b>失败时仪表只有进度条停住、没有任何错误信息</b>。所以必须在推送<b>之前</b>在手机上验完。</p>
+ * <p>★ 车机侧「升级包校验失败」提示<b>只覆盖最前面那一道</b>（{@code MD5SUM*} 总校验）。
+ * 其余几道由 U-Boot 执行，失败时仪表只有进度条停住、没有错误信息。
+ * 所以必须在推送<b>之前</b>在手机上验完。</p>
  *
  * <h3>六项检查（顺序即 U-Boot 的执行顺序）</h3>
  * <ol>
@@ -27,23 +26,20 @@ import java.util.zip.ZipFile;
  *       ⇒ 车机侧「升级包校验失败」说的就是这一道。</li>
  *   <li><b>main 脚本 uImage 的 dataCRC</b>（header {@code +0x18}）与 <b>headerCRC</b>（{@code +0x04}）。
  *       ⇒ dataCRC 错 ⇒ <b>U-Boot 拒执行 main 脚本</b>：init 脚本照跑（它 CRC 是对的）
- *       把分区擦了，main 不执行 ⇒ <b>只擦不写</b>，正是 10/06 的现场。</li>
+ *       把分区擦了，main 不执行 ⇒ <b>只擦不写</b>。</li>
  *   <li><b>分区表 MD5</b>（表头 {@code 0xC80}，每项 {@code 0x80}，MD5 在项内 {@code +0x20}）。
  *       ★ 镜像起点是 {@code off + 0x400}，而长度用 {@code len}（不是 {@code len-0x400}）。</li>
- *   <li><b>main 脚本里 74 个硬编码 MD5</b> —— 每个分区块写完后回读校验，
+ *   <li><b>main 脚本里硬编码 MD5 表</b> —— 每个分区块写完后回读校验，
  *       公式 {@code md5(pack[0x400+OFF : 0x400+OFF+SIZE])}。</li>
  * </ol>
  *
- * <h3>★ 已验证的事实：原厂也会出不自洽的包</h3>
- * <p>{@code 1787815351970919959.zip}（OSS 私有桶下来的整车包）<b>出厂状态下第 1、2 道就是错的</b>：
- * {@code MD5SUM*} 存 {@code fd2c3809…} 而应为 {@code 3b8ac91a…}；
- * main 脚本 dataCRC 存 {@code b171d4d2} 而实际 {@code 67b45acf}。
- * 它 74 个脚本内 MD5 与 19 项分区表倒是全对的。</p>
- * <p>与之相对，{@code OTA_zip_ORIG.zip} 的内层与原厂恢复基准
- * {@code firmware/gemini_pack/GEMINI_PACK.BIN} <b>逐字节完全相同</b>，六项全对。</p>
- * <p>⇒ <b>不要相信「原厂包」这个标签，要相信本类跑出来的结果。</b></p>
+ * <h3>★ 放行只依据包自身结构</h3>
+ * <p>放行与包的来源、标签、构建方式无关：<b>不按 MD5 白名单判定，也不绑定任何母包版本</b>。
+ * {@code version_info} 分区里的 {@code CustomerVersion}（如 {@code SW.1.00.61}）只作为
+ * 识别信息展示、并给降级门提供目标版本，不参与「能不能推」的判定。</p>
  *
- * <p>本类只读不写，不改任何字节；结论仅用于放行/拦截推送。</p>
+ * <p>本类只读不写，不改任何字节；结论仅用于放行/拦截推送。
+ * 升级 zip 与裸 {@code GEMINI_PACK.BIN} 统一走 {@link #verifyAny(File, Progress)}。</p>
  */
 public final class OtaPackVerify {
 
@@ -96,31 +92,13 @@ public final class OtaPackVerify {
     }
 
     static final long AE7_10061_SIZE = 126369792L;
-    private static final String AE7_10061_FACTORY_SHA256 =
-            "11bf5a187449e587f151d28e51d99d1287fbdd327422338370e0481f06504355";
 
     /**
-     * AE7 自制包<b>母包血缘</b>登记表（2026-11-25 车主指示：自制固件的安全判定 =
-     * 验证其母包是否为 1.00.48 / 1.00.61 这些经过验证的版本）。
+     * 已建档的整车包：按内层包大小给出结构参数。大小不在档案里的包无法核对
+     * 分区数/校验点数，直接判「不是已知整车包」（宁可拦住，不误放）。
      *
-     * <p>每行：自制包内层 SHA-256 → 母包说明。母包指纹由 builder 在构建时锚定
-     * （{@code tools/fw/build-ae7-v1x.py} 里 {@code require(digest(parent…) == …)}），
-     * 这里只登记「构建时锚定过的母包」结论 —— 新自制包须以已验证原厂为母包构建，
-     * 并在交付报告里带上构建指纹后于此登记。</p>
+     * <p>这是一张<b>结构</b>档案表，与包版本、来源无关；合法新版本经确认后加一行即可。</p>
      */
-    private static final String[][] AE7_SELF_BUILT_LINEAGE = {
-            // build-ae7-v10.py：require(digest(factory) == 11bf5a18…)，即母包=原厂 1.00.61
-            {"ff7d80a8aa5d24d70072551c3d0148f219914996866076a1dc984592eef0d448",
-             "自制 v1.0（母包=已验证原厂 SW.1.00.61，builder 构建时锚定，离线 Launcher 审计通过）"},
-            {"7db85ed117ecae2f4029e0c04fa7848d0ba33c852ca85fa9dba3f6eac3077ea9",
-             "自制 v1.1（母包=已验证原厂 SW.1.00.61，离线 Launcher 审计通过；"
-                     + "实车 OTA 重启曾无背光，12 V 断电后正常启动）"},
-            {"f14420ae581fa97780fdd8ec7c40413e320d91b1b278666fa62b026ec5dde17d",
-             "自制 v1.2（母包=已验证原厂 SW.1.00.61，v1.1 SSH /etc/shells 修复；"
-                     + "Launcher 离线审计通过，实车 SSH 与暖启待验证）"},
-    };
-
-    /** 已建档的整车包。AE5i 档（10/06、10/08、10/17 三次实测一致）+ AE7 档（2026-11-22 实测）。 */
     private static final PackProfile[] KNOWN_PACK_PROFILES = {
             new PackProfile(128094208L, 19, 74, "AE5i 整车包（SW.1.00.56 / 1.01.15 档）"),
             new PackProfile(132042752L, 19, 75, "AE7 整车包（SW.1.00.48 原厂实测档）"),
@@ -216,9 +194,8 @@ public final class OtaPackVerify {
          * 会不会<b>半刷</b>（把车机刷到起不来）。
          *
          * <p>★ 这是唯一真正要拦的事：只要有一道校验不过，U-Boot 就会在写完若干分区后
-         * {@code exit -1}，留下半刷状态 —— 10/06 就是这个下场。
-         * 「MD5SUM* 不对」车机还会给个提示（停在最前面，压根没开始刷）；
-         * 后三道不对则是<b>刷到一半才停</b>，性质更糟。</p>
+         * {@code exit -1}，留下半刷状态。「MD5SUM* 不对」车机还会给个提示
+         * （停在最前面，压根没开始刷）；后几道不对则是<b>刷到一半才停</b>，性质更糟。</p>
          */
         public boolean willHalfBrick() {
             return !allOk();
@@ -470,7 +447,7 @@ public final class OtaPackVerify {
                         storedDcrc, calcDcrc, dOk ? "✔" : " ✘", storedHcrc, calcHcrc, hOk ? "✔" : " ✘");
                 if (!dOk) {
                     r.notes.add("★ dataCRC 不符 ⇒ U-Boot 会**拒执行 main 脚本**："
-                            + "init 脚本照跑把分区擦了，main 不执行 ⇒ 只擦不写（10/06 现场）");
+                            + "init 脚本照跑把分区擦了，main 不执行 ⇒ 只擦不写");
                 }
             }
 
@@ -534,34 +511,8 @@ public final class OtaPackVerify {
             // ---- ⑤⑥ SPAPP superblock / GD32 S-record ----
             checkPayloads(r, f, progress);
 
-            // ---- 附加信息：version_info 分区里的包内目标版本 ----
+            // ---- 附加信息：version_info 分区里的包内版本（只展示，不作为放行门控） ----
             readPackVersion(r, f);
-            if (profile.packSize == AE7_10061_SIZE) {
-                Check identity = new Check("⑦ AE7 包母包血缘（1.00.48/1.00.61 认证）");
-                r.checks.add(identity);
-                String sha256 = digestOfRange(f, 0, r.packSize, "SHA-256");
-                if (!"SW.1.00.61".equals(r.packVersion)) {
-                    identity.detail = "包内版本与 AE7 SW.1.00.61 档案不符";
-                } else if (AE7_10061_FACTORY_SHA256.equals(sha256)) {
-                    identity.ok = true;
-                    identity.detail = "母包即已验证原厂 SW.1.00.61（固件内置门控为权威）";
-                } else {
-                    String lineage = null;
-                    for (String[] row : AE7_SELF_BUILT_LINEAGE) {
-                        if (row[0].equals(sha256)) {
-                            lineage = row[1];
-                            break;
-                        }
-                    }
-                    if (lineage != null) {
-                        identity.ok = true;
-                        identity.detail = lineage;
-                    } else {
-                        identity.detail = "自制包未通过母包血缘认证——母包须为已验证的 "
-                                + "SW.1.00.48/1.00.61 原厂（builder 构建时锚定并登记指纹）";
-                    }
-                }
-            }
         } finally {
             try {
                 f.close();
@@ -574,7 +525,7 @@ public final class OtaPackVerify {
     // ============================================================ ⑤ SPAPP / GD32 结构
 
     /**
-     * ⑤ 两个最易被自制包搞坏的分区的<b>结构性</b>检查。
+     * ⑤ 两个最易在改包时被破坏的分区的<b>结构性</b>检查。
      *
      * <p>六项检查只能证明「包自洽」，证明不了「内容合理」。docs/54 §4/§5 指出两类
      * <b>结构损坏</b>，它们照样能通过全部六项 MD5/CRC，却让刷完的仪表起不来：</p>

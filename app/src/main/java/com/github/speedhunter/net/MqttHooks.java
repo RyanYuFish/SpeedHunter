@@ -13,7 +13,7 @@ import com.github.speedhunter.core.HookLog;
  * MQTT（Paho）连接与报文捕获 —— 找 broker / 凭据 / topic。
  *
  * <p><b>为什么抓这个</b>：2026-10-03 查明官方 App 的 OTA 推送走 <b>MQTT over TLS(8883)</b>，
- * 不是 BLE（车端有 4G 模块，TBOX 直连 broker）。要刷自制固件，就得知道
+ * 不是 BLE（车端有 4G 模块，TBOX 直连 broker）。要打通 OTA 链路，就得知道
  * broker 地址、认证凭据、以及「让车端拉某个包」的 topic 格式。
  * App 里的配置在爱加密的 dex 里静态拿不到，但 <b>Paho 是公开库，
  * 类名与方法签名在加固后依然稳定</b>，可以在运行时截获。</p>

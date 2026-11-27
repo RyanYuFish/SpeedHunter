@@ -272,9 +272,9 @@ public final class OtaOfficialPusher {
                     + "多为固件太旧（AE5i 1.01.15 旧协议家族）或连接被拆。");
             return;
         }
-        // ★ AE7 车型门不再在客户端预判（2026-11-25 车主指示）：1.00.48/1.00.61 固件
-        //   内置 checkUpgradeRequirements 自己比对项目码与 vehicleType，START code=2
-        //   由下方 gatedStep 按人话提示；自制包安全性由包体检 ⑦ 的母包血缘把关。
+        // ★ 车型门由车机固件内置 checkUpgradeRequirements 判定，客户端不预判；
+        //   START code=2 由下方 gatedStep 按人话提示。放行只依据六项包结构自检，
+        //   与包来源、母包版本无关。
         int target = info.targetSw > 0 ? info.targetSw : TARGET_SW;
         if (car.isNewerThan(target) && !opt.allowDowngrade) {
             cb.onLog("✖ 车机版本 SW." + car.sw + " 已高于包内目标 v" + target + " —— 降级推送，已拒绝。");

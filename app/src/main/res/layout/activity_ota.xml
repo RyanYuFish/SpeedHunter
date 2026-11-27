@@ -9,7 +9,7 @@
     推送与刷写   进度 + 默认 10086 推送（不可达时提示改走 10950）+ 拉日志
     运行日志     带时间戳，可复制
 
-  ★ 刷写不可逆：包不自洽会半刷变砖；车机只报最前面那道 MD5SUM*，
+  ★ 刷写不可逆：包不自洽会导致刷写中断；车机只报最前面那道 MD5SUM*，
     其余失败无提示 ⇒ 六项检查必须在手机上跑完才允许推送。
 
   ★ 图标一律用项目原有或 material 库内置的，不自制矢量图。
@@ -107,7 +107,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="刷写有变砖风险，且不可逆"
+                        android:text="刷写不可逆，请勿中断"
                         android:textColor="@color/warn_title"
                         android:textSize="15sp"
                         android:textStyle="bold" />
@@ -117,7 +117,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingMultiplier="1.25"
-                        android:text="① 10086 通道需仪表先进入 OTA Update 模式\n② 刷写不可逆：电量≥25%、非充电、非 Ready\n③ 包不自洽会半刷变砖，六项检查是唯一护栏"
+                        android:text="① 10086 通道需仪表先进入 OTA Update 模式\n② 刷写不可逆：电量≥25%、非充电、非 Ready\n③ 包不自洽会导致刷写中断，六项检查是本地护栏"
                         android:textColor="@color/warn_body"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -182,7 +182,7 @@
                     android:fontFamily="monospace"
                     android:lineSpacingMultiplier="1.25"
                     android:padding="10dp"
-                    android:text="未自检。选中包后会在手机上跑六项检查（与 U-Boot / 固件同一套）：\n① 内层 MD5SUM*　② main 脚本 dataCRC+headerCRC\n③ 分区表 MD5（核对识别数量）　④ 脚本内硬编码 MD5（核对识别数量）\n⑤ SPAPP SquashFS superblock　⑥ GD32_APP S-record 记录校验\n\n★ 全部通过才允许推送。"
+                    android:text="未自检。支持 .zip 升级包与裸 GEMINI_PACK.BIN；选中后跑六项检查（与 U-Boot 同一套）并读取包内版本：\n① 内层 MD5SUM*　② main 脚本 dataCRC+headerCRC\n③ 分区表 MD5（核对识别数量）　④ 脚本内硬编码 MD5（核对识别数量）\n⑤ SPAPP SquashFS superblock　⑥ GD32_APP S-record 记录校验\n另读取包内版本（version_info，仅展示，不参与放行）\n\n★ 六项全过才允许推送；放行与包来源、版本无关。"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp" />
 

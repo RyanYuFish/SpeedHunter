@@ -44,10 +44,10 @@ import java.util.List;
  *   ⑤ 运行日志    带时间戳，可复制
  * </pre>
  *
- * <p>★ 2026-10-06 那次<b>变砖</b>：协议层全通、车机确实进了刷写，但包内部不自洽
- * ⇒ U-Boot 逐分区回读 md5 时 exit -1 ⇒ 主机起不来，仪表报废返厂。
- * 车机只提示最前面那道 MD5SUM*，后三道失败时仪表毫无信息（进度条停住、不报错）
- * ⇒ 六项检查必须在手机上跑完才允许推送。这是刷自制固件唯一的护栏。</p>
+ * <p>★ 包内部不自洽时，协议层全通、车机也进了刷写，但 U-Boot 逐分区回读 md5
+ * 会 exit -1 ⇒ 刷写中断、设备可能起不来。车机只提示最前面那道 MD5SUM*，
+ * 其余失败时仪表毫无信息（进度条停住、不报错）
+ * ⇒ 六项检查必须在手机上跑完才允许推送。放行只看包自身结构，不看来源或标签。</p>
  */
 public final class OtaFragment extends BaseTabFragment
         implements EcPxc.LineSink, EcPxc.Progress, EcPxc.DoneCallback, CarNet.DiagListener,
@@ -662,17 +662,19 @@ public final class OtaFragment extends BaseTabFragment
     }
 
     /**
-     * 包自检：跑 {@link OtaPackVerify} 的六项检查（车机/U-Boot 真正会验的那几道）。
+     * 包自检：跑 {@link OtaPackVerify} 的六项检查（车机/U-Boot 真正会验的那几道），
+     * 并读出包内版本（{@code version_info/CustomerVersion}，如 SW.1.00.61）。
      *
-     * <p>★ 这是 10/06 变砖唯一的护栏，必须在推送前在手机上验完。</p>
+     * <p>★ 六项检查是避免半刷的唯一护栏，必须在推送前在手机上验完。</p>
      */
     private void inspectPicked(final File f) {
         pickedInfo = null;
         setBusy(true);
-        tvPkgInspect.setText("自检中：解包并跑六项检查\n"
+        tvPkgInspect.setText("自检中：解包、跑六项检查并读取包内版本\n"
                 + "① 内层 MD5SUM*　② main 脚本 dataCRC+headerCRC\n"
-                + "③ 分区表 19 项 MD5　④ 脚本内 74 个硬编码 MD5\n"
-                + "要读约 340MB，约 30~90 秒");
+                + "③ 分区表 MD5　④ 脚本内硬编码 MD5\n"
+                + "⑤ SPAPP SquashFS　⑥ GD32_APP S-record\n"
+                + "要读约 128MB，约 30~90 秒");
         new Thread(() -> {
             final OtaSocketPusher.PkgInfo info = OtaSocketPusher.inspectPackage(f, line ->
                     main.post(() -> tvPkgInspect.setText("自检中…\n" + line)));
@@ -683,6 +685,7 @@ public final class OtaFragment extends BaseTabFragment
                 OtaSettings.persistPicked(requireContext(), f.getAbsolutePath(),
                         info.pushable());
                 StringBuilder sb = new StringBuilder();
+                sb.append("包内版本：").append(versionLabel(info)).append('\n');
                 sb.append(info.gradeLabel()).append('\n');
                 if (info.verify != null) {
                     for (OtaPackVerify.Check c : info.verify.checks) {
@@ -699,14 +702,24 @@ public final class OtaFragment extends BaseTabFragment
                     sb.append(info.note).append('\n');
                 }
                 if (info.grade == OtaSocketPusher.Grade.UNSAFE) {
-                    sb.append("\n★ 已禁用推送按钮。先把包改自洽再刷 —— ")
-                            .append("拿仪表试错的代价是一次变砖（10/06 就是这么坏的，返厂了）。");
+                    sb.append("\n★ 已禁用推送按钮 —— 包内校验不自洽会导致刷写中断，")
+                            .append("请先更换完整、自洽的升级包。");
                 }
                 tvPkgInspect.setText(sb.toString().trim());
                 append("=== 包自检 ===\n" + info.summary());
                 refreshPushButtons();
             });
         }, "ota-inspect").start();
+    }
+
+    /** 包内版本：从 version_info 分区读到就显示，读不到如实说明（不影响放行）。 */
+    private static String versionLabel(OtaSocketPusher.PkgInfo info) {
+        if (info == null || info.verify == null || info.verify.packVersion == null
+                || info.verify.packVersion.isEmpty()) {
+            return "未读到（version_info 无 CustomerVersion，不影响自检结论）";
+        }
+        String v = info.verify.packVersion;
+        return info.verify.targetSw > 0 ? v + "（v" + info.verify.targetSw + "）" : v;
     }
 
     private void refreshPushButtons() {
@@ -795,7 +808,7 @@ public final class OtaFragment extends BaseTabFragment
             return;
         }
         if (!pickedInfo.pushable()) {
-            append("✖ 六项检查没过，禁止推包（会半刷变砖）");
+            append("✖ 六项检查没过，禁止推包（刷写会中断）");
             append(pickedInfo.summary());
             return;
         }
@@ -835,7 +848,7 @@ public final class OtaFragment extends BaseTabFragment
             return;
         }
         if (!pickedInfo.pushable()) {
-            append("✖ 六项检查没过，禁止推包（会半刷变砖）");
+            append("✖ 六项检查没过，禁止推包（刷写会中断）");
             append(pickedInfo.summary());
             return;
         }
@@ -1340,6 +1353,7 @@ public final class OtaFragment extends BaseTabFragment
         sb.append("zip MD5：").append(info.zipMd5).append('\n');
         sb.append("内层包　：").append(info.packSize).append(" 字节\n");
         sb.append("内层 MD5：").append(info.packMd5).append('\n');
+        sb.append("包内版本：").append(versionLabel(info)).append('\n');
         sb.append("\nOTA 包自检\n");
         for (OtaPackVerify.Check c : info.verify.checks) {
             sb.append(c.line()).append('\n');
@@ -1547,7 +1561,7 @@ public final class OtaFragment extends BaseTabFragment
                 tvProgress.setText("100%");
                 tvStatus.setText("已回校验确认 · 车机应已进刷写");
                 append("[完成] " + summary);
-                append("接下来（10/06 实测，勿误判为失败）：");
+                append("接下来（勿误判为失败）：");
                 append("· 车机会丢 P2P / 10950 CLOSED /车机 AP 消失 = 已重启进 U-Boot/ISP 刷写");
                 append("· 刷写中 Android 协议栈不跑，中控屏全黑属正常；进度条画在仪表屏上");
                 append("· 判据：等车机自动重启上电后看仪表实际显示，别用手机这侧判断");

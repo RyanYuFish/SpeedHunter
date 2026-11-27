@@ -35,10 +35,10 @@ import org.json.JSONObject;
  *   ⑥ 等校验请求 0x10000004 → 立刻回 0x80000004（缺这一步车机永远不刷）
  * </pre>
  *
- * <h3>三个历史坑（10/06 实证，成败就在这三处）</h3>
+ * <h3>三个关键坑（成败就在这三处）</h3>
  * <ol>
  *   <li><b>包内分区 MD5（{@code MD5SUM*}）正确</b> —— 否则车机 md5 校验直接失败。
- *       现在由 {@link #inspectPackage} 在推送前体检，自制包缺校验会被拦下。</li>
+ *       现在由 {@link #inspectPackage} 在推送前体检，校验不全的包会被拦下。</li>
  *   <li><b>结束帧必须带 {@code recvOtaFileFinishedFlag:1}</b> —— 否则车机静默不回应，
  *       后面 MD5/解压/校验请求一步都不跑。</li>
  *   <li><b>必须自动回 {@code 0x80000004}</b> —— 车机侧只有拿到这个 ack 才
@@ -168,21 +168,18 @@ public final class OtaSocketPusher {
     /**
      * 包的放行结论。
      *
-     * <p>★ <b>2026-10-17 重大修正</b>：这一版之前用的是「zip MD5 是否命中已知官方基线」的白名单，
-     * 只有 {@code OFFICIAL / CUSTOM / BROKEN} 三档。<b>那是错的</b> ——
-     * 白名单对「刷自制固件」这个目标<b>毫无用处</b>：自制包的 MD5 永远不在白名单里，
-     * 于是永远判CUSTOM，而CUSTOM 只是个提示、不拦，于是 10/06 那次照样把一个
-     * <b>内部不自洽的包</b>推了进去 ⇒ U-Boot 刷到一半 exit -1 ⇒ 变砖。</p>
+     * <p>只有 {@link OtaPackVerify} 的<b>结构化六项检查</b>参与放行：
+     * 内层 {@code MD5SUM*} → main 脚本 uImage 的 dataCRC+headerCRC → 分区表 MD5
+     * → 脚本内硬编码 MD5 → SPAPP superblock → GD32 S-record。
+     * <b>六项全过才放行</b>，与包的来源、标签、是不是原厂无关。</p>
      *
-     * <p>现在改成 {@link OtaPackVerify} 的<b>结构化六项检查</b>（车机/U-Boot 真正会验的那几道）：
-     * 内层 {@code MD5SUM*} → main 脚本 uImage 的 dataCRC+headerCRC → 分区表 19 项 MD5
-     * → 脚本内 74 个硬编码 MD5。<b>六项全过才放行</b>，与包是不是原厂无关 ——
-     * 自制包只要改对了就能刷，原厂包改错了照样拦。</p>
+     * <p>★ 不按 zip/内层 MD5 白名单判定，也不绑定任何母包版本；
+     * 包内版本只作为识别信息展示、给降级门提供目标版本。</p>
      */
     public enum Grade {
         /** 六项检查全过 —— 包内部自洽，U-Boot 能逐分区回读通过，可以推。 */
         SELF_CONSISTENT,
-        /** zip/结构有问题，或某道校验不过 —— 会导致半刷变砖，禁止推送。 */
+        /** zip/结构有问题，或某道校验不过 —— 刷写会中断，禁止推送。 */
         UNSAFE,
         /** 与已知原版基线一致（仅作提示，不影响放行判定）。 */
         MATCHES_FACTORY
@@ -242,19 +239,15 @@ public final class OtaSocketPusher {
     }
 
     /**
-     * 已知<b>原版</b>基线：{@code 内层 GEMINI_PACK.BIN MD5 -> 说明}。
+     * 已知原版基线：{@code 内层 GEMINI_PACK.BIN MD5 -> 说明}。
      *
-     * <p>★ 只作提示用，<b>不参与放行判定</b>。特别是
-     * {@code 1787815351970919959.zip} <b>虽然叫「原厂整车包」，
-     * 但它的 dataCRC 与 MD5SUM* 出厂就是错的</b>（实测：
-     * MD5SUM* 存 {@code fd2c3809…} 应为 {@code 3b8ac91a…}；
-     * dataCRC 存 {@code b171d4d2…} 实际 {@code 67b45acf…}）⇒ 它同样会被六项检查拦下。</p>
+     * <p>★ 只作提示用，<b>不参与放行判定</b>：即便叫「原厂包」，若校验不自洽
+     * 一样会被六项检查拦下；反之未登记的包只要六项全过就放行。</p>
      */
     private static final String[][] FACTORY_BASELINES = {
-            {"480a44d023cc0d658b592abc0eee0cc4",
-             "内层与原厂恢复基准 firmware/gemini_pack/GEMINI_PACK.BIN 逐字节相同"},
-            {"4721ef78790d6a3e2196dfde9fa58e5e", "AE7 FB70 SW.1.00.61 原厂包"},
-            {"f9f9c03de2a60092bbaa0dc918b5ba65", "OSS 整车包的内层（改过 spapp，且校验不自洽）"},
+            {"480a44d023cc0d658b592abc0eee0cc4", "已知原厂恢复基准包"},
+            {"4721ef78790d6a3e2196dfde9fa58e5e", "已知 AE7 FB70 原厂包"},
+            {"f9f9c03de2a60092bbaa0dc918b5ba65", "已知整车包（结构与校验不自洽）"},
     };
 
     /**
@@ -1437,9 +1430,9 @@ public final class OtaSocketPusher {
     /**
      * 包自检 + 打印。返回 null 表示<b>不该推</b>（已通过 cb 告知原因）。
      *
-     * <p>★ 这是 10/06 变砖教训的直接落地：协议层全通、车机真的进了刷写，
-     * 但包内部不自洽 ⇒ U-Boot 逐分区回读 md5 时 exit -1 ⇒ 主机起不来。
-     * <b>车机侧只提示最前面那道 MD5SUM*，后三道失败时仪表毫无信息</b>
+     * <p>★ 协议层全通、车机真的进了刷写，也不代表包安全：包内部不自洽 ⇒
+     * U-Boot 逐分区回读 md5 时 exit -1 ⇒ 刷写中断、设备可能起不来。
+     * <b>车机侧只提示最前面那道 MD5SUM*，其余失败时仪表毫无信息</b>
      * （进度条停住、没有报错），所以必须在推送前把六项全验完。</p>
      */
     private static PkgInfo preflight(File file, PushOptions opt, Callback cb) {
@@ -1518,12 +1511,12 @@ public final class OtaSocketPusher {
                     + "车机多半不在 OTA 状态（OTA Update 浮窗 / 电量 / 10950 是否已被网络切换拆掉）。");
             return;
         }
-        // ★ AE7 车型门不再在客户端预判（2026-11-25 车主指示）：1.00.48/1.00.61 固件
-        //   内置 checkUpgradeRequirements 会自己比对项目码与 vehicleType（START code=2），
-        //   车机拒绝时按其拒绝码提示即可；自制包的母包血缘在包体检 ⑦ 里把关。
+        // ★ 车型门由车机固件内置 checkUpgradeRequirements 判定（START code=2 拒绝），
+        //   客户端不预判车型、也不按母包版本放行；车机拒绝时按其拒绝码提示即可。
+        //   放行只依据推送前的六项包结构自检。
 
         // ★ 降级基准优先用「包内目标版本」（version_info 的 CustomerVersion 末段），
-        //   解析不出才退回全局 TARGET_SW。2026-11-22：AE7 1.00.48 原厂包走这条路 ——
+        //   解析不出才退回全局 TARGET_SW ——
         //   车机版本高于 48 时按降级对待，必须显式打开「允许降级推送」才放行。
         int target = info.targetSw > 0 ? info.targetSw : TARGET_SW;
         if (car.isNewerThan(target) && !opt.allowDowngrade) {
