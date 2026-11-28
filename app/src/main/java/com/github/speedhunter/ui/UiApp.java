@@ -79,11 +79,18 @@ public final class UiApp extends Application {
             try {
                 SharedPreferences prefs =
                         android.preference.PreferenceManager.getDefaultSharedPreferences(context);
-                // 反向同步只推开关类参数，账号三键跳过：
-                // UI prefs 在重装/多进程场景下可能与 hook 落盘值不同步，
-                // 带账号键会把有效凭证冲成过期的本地值（实测反复弹「登录已过期」）。
-                ConfigSender.pushFromPrefs(context, prefs, false, true);
-                HookLog.log(HookLog.CFG + " config re-pushed on sync request (account skipped)");
+                // ★ 反向同步必须带账号三键（当 UI 真的存过凭证时）。
+                //   旧实现无条件 skipAccount=true：hook 冷启动从自己的落盘配置 prime
+                //   到 account_login=false 后，UI 回拉又把账号键跳过，于是 false 永远
+                //   不会被纠正 —— 正是「已勾选作用域、已刷新凭据，但引导登录仍不生效」
+                //   的根因（实测 5.2.22：hook config via broadcast 才变 true）。
+                //   ConfigSender 只在 token/userId 均非空时才附带账号三键；UI 没存过
+                //   凭证时仍然跳过，不会把 hook 侧有效凭证冲空。
+                ConfigSender.pushFromPrefs(context, prefs, false, false);
+                boolean hasCreds = !prefs.getString(Keys.KEY_ACCOUNT_TOKEN, "").isEmpty()
+                        && !prefs.getString(Keys.KEY_ACCOUNT_USERID, "").isEmpty();
+                HookLog.log(HookLog.CFG + " config re-pushed on sync request (account "
+                        + (hasCreds ? "included" : "skipped: no local creds") + ")");
             } catch (Throwable t) {
                 HookLog.log(HookLog.CFG + " config re-push failed: " + t);
             }

@@ -337,6 +337,17 @@ public final class RemoteSettings {
                 putNum(config, intent, Keys.KEY_BEND_V_MAX);
                 putNum(config, intent, Keys.KEY_BEND_MIN_KM);
                 putNum(config, intent, Keys.KEY_BRAKE_CALIB);
+
+                // ★ 只记状态迁移，不记 token 明文（调试「已存凭证却不注入」必备）。
+                boolean wasOn = getBool(Keys.KEY_ACCOUNT_LOGIN, false);
+                int wasTokenLen = getString(Keys.KEY_ACCOUNT_TOKEN, "").length();
+                boolean nowOn = "true".equals(config.get(Keys.KEY_ACCOUNT_LOGIN));
+                int nowTokenLen = (config.get(Keys.KEY_ACCOUNT_TOKEN) == null
+                        ? 0 : config.get(Keys.KEY_ACCOUNT_TOKEN).length());
+                if (wasOn != nowOn || wasTokenLen != nowTokenLen) {
+                    HookLog.log(TAG + " account state via broadcast: on=" + wasOn
+                            + "->" + nowOn + " tokenLen=" + wasTokenLen + "->" + nowTokenLen);
+                }
                 liveConfig = config;
 
                 // 落盘到自己的外部 files 目录（本进程一定可写，HookLog 已验证）

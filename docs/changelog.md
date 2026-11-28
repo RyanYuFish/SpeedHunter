@@ -1,3 +1,16 @@
+## 5.2.23 (vc170) — 2026-11-29
+
+### 引导登录：修复冷启动反向同步跳过账号键
+
+- **根因**：hook 冷启动从 `speedhunter_config.json` prime 到 `account_login=false` 后，
+  `UiApp.ConfigSyncReceiver` 用 `skipAccount=true` 回拉配置，账号三键永远不被纠正。
+  因此即使 LSPosed 作用域已勾选、token/userId 已刷新，`AppContext#getToken()/isLogin()`
+  仍按 `ready=false` 走官方未登录态。
+- **修复**：反向同步在 UI 确已保存 token 与 userId 时附带账号三键；UI 无凭证时仍跳过，
+  不会冲掉 hook 侧有效凭证。`ConfigReceiver` 增加账号状态迁移日志（只记开关与长度）。
+- **实测**（Android 9 / ZEEHO 3.1.0）：推送正确配置后冷启动，`getToken/isLogin`
+  均 `ready=true`，SP `IS_LOGIN` 被覆盖为 true，`vehicle/list` 返回 `code=10000`。
+
 ## 5.2.22 (vc169) — 2026-11-28
 
 ### OTA 推送门控改为公开发布口径

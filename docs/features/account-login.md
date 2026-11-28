@@ -1,9 +1,21 @@
 # 账号引导登录 · 签到与积分任务
 
-> 状态：**v4.7.48 已实现会话资料桥接；未登录账号清空数据后的冷启动仍需单独验收**。
+> 状态：**v5.2.23 冷启动反向同步已修复；Android 9 / ZEEHO 3.1.0 实机冷启动验证通过**。
 > 参考实现：设备上已安装的第三方 App「几何面板」v1.8.40
 > （`io.github.lswlc33.zeehowebnext`），登录参数与任务交互以其现有实现为准。
 > iOS 配套：`../../SpeedHunter-iOS/scripts/ZeehoAccountToken.js`。
+
+## 0.2 v5.2.23：冷启动回拉不再跳过账号键
+
+hook 冷启动先从 `speedhunter_config.json` prime 配置，再发 `ACTION_CONFIG_SYNC` 向模块 UI
+回拉最新配置。旧版 `UiApp.ConfigSyncReceiver` 无条件 `skipAccount=true`，于是 prime 到的
+`account_login=false` 永远不会被纠正 —— 即使已勾选作用域、token/userId 已刷新，
+`AppContext#getToken()/isLogin()` 仍走官方未登录态。
+
+现在：UI 本地**确有 token 与 userId** 时回拉附带账号三键；本地无凭证时继续跳过，避免
+重装/多进程场景把 hook 侧有效凭证冲空。`ConfigReceiver` 只记录账号开关与 token 长度的
+状态迁移，不写明文。实机冷启动日志：`getToken/isLogin ready=true`、`IS_LOGIN -> true`、
+`vehicle/list code=10000`。
 
 ## 0. v4.7.48：冷启动账号会话与「我的」资料
 
