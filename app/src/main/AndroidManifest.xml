@@ -243,6 +243,14 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme" />
 
+        <!-- 投屏设置二级页：档位与流畅模式；默认 60fps -->
+        <activity
+            android:name=".ui.MirrorSettingsActivity"
+            android:exported="false"
+            android:label="投屏设置"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
+            android:theme="@style/AppTheme" />
+
         <!-- 开关的跨进程读取通道：hook 进程（com.cfmoto）从这里 query -->
         <provider
             android:name=".core.ConfigProvider"

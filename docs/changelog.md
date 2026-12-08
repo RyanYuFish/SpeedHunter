@@ -1,3 +1,82 @@
+## 5.2.28 (vc175) — 2026-12-07
+
+### OTA 推送：LOG 取证与 RST 判据修正（据 2026-12-07 车端日志取证）
+
+- **依据**：`dist/ota-diagnostics/2026-12-07/analysis-本地镜像取证与取证方案.md`。Ghidra 反编译
+  `cfmoto_P2p_server`：LOG 分支先 `send("LOG",3)`，再 `fork /bin/tar -cvf` + `waitpid`，
+  之后才发长度/文件名/tar；收包循环遇 `recv EAGAIN/EINTR` 会回 3 字节 ACK。
+  本地完整备份的 11-22 成功会话坐实 `start OTA → VerifyChecksum is 0 →
+  Vendor_Data_Write_String is 0 → ioctl(0x4544) → 重启`，成功路径本身就会 RST。
+- **`probeLog` 两阶段静默**：未见 `ustar` 魔数前等 60s（车端 fork tar 打包），见魔数后用 6s 收尾；
+  只有解析到 `log_service.tar` 才算成功；只回 3B 前缀落盘留存但返回 -2、明确提示"非完整 tar"，
+  不再当"拉取成功"。UI 区分 -2 提示。
+- **后台 drain**：③ 发文件体期间起读线程吸收车端 EAGAIN 3B ACK（计数、不写文件、不发帧），
+  发完即停并把 socket 读权交回主线程，避免 ACK 堆积反压；ACK 不作为回包/失败判据。
+- **RST 不记失败**：`handleFlashAck` 识别 `Connection reset` / `Software caused connection abort`
+  / `broken pipe`，记为"车端进程退出/重启，与 ioctl 刷写相容"，本次推送仍记完成，
+  是否真刷入以车端 LOG / 分区为准；15s 零字节且连接未断则明确提示更接近"未触发刷写"。
+- 产物：`speedhunter-v5.2.28.apk`。离线构建；未实车。
+
+## 5.2.27 (vc174) — 2026-12-05
+
+### 投屏：设置入口上移；ROOT 会话占用清理；移除冗余「选择仪表」
+
+- **设置入口**：投屏页右上角「投屏设置」改为与「清空日志」同排的顶栏图标；
+  「开始投屏」卡片只保留当前档位摘要与提示，不再重复放设置按钮。
+- **清理冗余**：移除「开始投屏」板块的「选择仪表」按钮（服务发现备选入口）。
+  P2P 设备列表（扫描仪表 → 点设备行连接）已覆盖该能力；服务侧 `SELECT` 动作保留未删，
+  仅去掉 UI 入口。
+- **ROOT 强制清理**：投屏设置新增「会话占用清理 [ROOT]」卡片。进入页面自动检测 ROOT 与
+  10920/10921/10922 占用；按钮仅在 ROOT 下可用。点击后动态识别持有端口的进程——
+  `ss -ltnp` / `netstat -ltnp` + `/proc/net/tcp{,6}` LISTEN inode → `/proc/<pid>/fd` 反查——
+  按 PID `kill -9` 并按包名 `am kill` / `am force-stop`（保留 com.cfmoto 与 io.rong.push 兜底），
+  最后回检端口是否释放；无 ROOT 时给出明确提示，不执行终止。
+- 产物：`speedhunter-v5.2.27.apk`。离线构建；未实车。
+
+## 5.2.26 (vc173) — 2026-12-05
+
+### 投屏：P2P 扫描为主、二维码备选；设置二级页；强制接管被占用会话
+
+- **连接流程**：投屏页新增与 OTA 推送同款 `CarP2p` 设备列表（扫描 / 停止扫描 / 停止连接 / 断开，
+  整行与按钮均可连接），建组后直接把组主地址与已选 MAC 交给 `StandaloneMirrorService`；
+  服务复用已建组，不再抢先重扫。二维码降级为「P2P 扫描不可用时」的备选，也可不用二维码直接投屏。
+- **投屏设置**：仿 OTA 推送设置新建 `MirrorSettingsActivity`，档位与流畅模式迁入二级页，
+  默认 60fps / 3200kbps；保留旧偏好 +1 迁移与一键恢复默认。
+- **强制接管**：adb 实证 `com.cfmoto:io.rong.push` 后台进程持有 `10920/10921`，
+  导致 `listen tcp 192.168.0.50:10920: bind: address already in use`。启动前先探测反向端口，
+  占用时经 `killBackgroundProcesses` → `am kill` → `kill -9 io.rong.push` → `am force-stop com.cfmoto`
+  逐级释放；握手阶段再遇 `EADDRINUSE` 则停止本会话并自动重连，最多 2 次，避免无限重试。
+- 产物：`speedhunter-v5.2.26.apk`。离线构建；未实车。
+
+## 5.2.25 (vc172) — 2026-12-05
+
+### 独立投屏：修复 TCP `software caused connection abort` 直接终止
+
+- **根因**：Go 协议栈把反向 PXC / 媒体控制通道的单条 TCP 重置当作会话致命错误，
+  Android 侧收到 `fatal=true` 后立即拆除 EC 会话、释放 MediaProjection 与 P2P；
+  5.2.24 的 60→30→15fps 自动降档只覆盖「15 秒未出帧」，未覆盖握手/链路重置。
+- **修复**：`StandaloneMirrorService` 将 `software caused connection abort` /
+  `connection reset` / `broken pipe` 等链路重置识别为可恢复错误，沿用现有
+  60→30→15fps 代次隔离自动重连，不再直接结束投屏；`OnStopped` 延后 250ms，
+  避免与 `OnError` 竞态抢先停会话。所有档位重试耗尽后给出明确提示。
+- 静态与离线构建验证；未实车。
+
+## 5.2.24 (vc171) — 2026-12-04
+
+### 独立投屏：对齐几何面板的连接选择、稳定性与 25.x 60fps profile
+
+- **P2P 选择对象**：二维码 `mac/p2pMac/p2p_mac` 大小写归一化为精确 MAC 匹配，优先于设备名；
+  无 MAC 时只接受二维码 `name` 精确命中，不再自动连任意扫描到的设备。组状态回调额外校验
+  组主 MAC 与二维码一致，错组自动拆组重扫；「选择仪表」弹窗列出 MAC 并标注二维码目标。
+- **稳定性**：投屏前检查个人热点占用；EC 会话 15 秒无出帧自动保持 P2P / MediaProjection、
+  仅重建 EC 会话与编码器，按 60→30→15fps 降档重试（几何面板 tier retry 思路）；
+  120 秒无帧总超时与降档代次隔离，旧会话回调不会误停新会话。
+- **25.x 60fps profile**：新增默认「25.x 高刷 60fps / 3200kbps」档；编码器按 60→30→15fps、
+  H.264 Baseline Level 3.2（60fps）与 SPS/PPS 随 IDR 探测回退；Go 侧 `MobileConfig.TargetFPS`
+  同步使用实际档位。旧 30/20/15/10fps 档保留，老首选项自动迁移。
+- 参考：本地几何面板 v1.8.40 `CastService` / `CastP2pLink`；25.x 60fps 取证见 `docs/113`。
+  实际帧率仍由手机编码器与仪表解码决定，未实车。
+
 ## 5.2.23 (vc170) — 2026-11-29
 
 ### 引导登录：修复冷启动反向同步跳过账号键

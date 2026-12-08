@@ -95,13 +95,27 @@ public final class OtaP2pToolPusher {
     private static final int OBSERVE_WAIT_MS = 15000;
 
     /**
-     * {@code probeLog} 判定「车机已传完」的静默等待。
+     * {@code probeLog} <b>见过 tar 魔数之后</b>判定「车机已传完」的收尾静默等待。
      *
-     * <p>★ 车机发完 {@code log_service.tar} <b>不关连接</b>（和 {@code OTA} 一样 fire-and-forget），
+     * <p>车机发完 {@code log_service.tar} <b>不关连接</b>（和 {@code OTA} 一样 fire-and-forget），
      * 所以"读到 EOF"永远不会发生；必须靠"多久没新数据"来判结束。
-     * 取 6s：实测 tar 是 1MB 级，几百毫秒就传完，6s 足够宽松又不至于让人等太久。</p>
+     * 见到 {@code ustar} 后 tar 正文通常几百毫秒传完，6s 收尾足够。</p>
      */
     private static final int LOG_TAIL_IDLE_MS = 6000;
+
+    /**
+     * ★ 2026-12-07 取证修正：<b>还没见到 tar 魔数时</b>的等待耐心。
+     *
+     * <p>Ghidra 反编译 {@code cfmoto_P2p_server} LOG 分支实证：车机收到 {@code LOG} 后
+     * 先 {@code send("LOG",3)}，再 {@code fork /bin/tar -cvf ...} + {@code waitpid}，
+     * 之后才发十进制长度、文件名、tar 正文。<b>首字节那 3B 只是前缀，tar 还没生成</b>。
+     * 旧代码首字节后一律只等 6s ⇒ tar 尚在打包就放弃，落盘只有 3B 前缀，
+     * 还被当成"拉取成功"。⇒ 未见到魔数前给 60s，让车端把 tar 打包出来。</p>
+     */
+    private static final int LOG_TAR_WAIT_MS = 60000;
+
+    /** tar 头内魔数偏移 257，固定在前 4KB，扫这段即可判"tar 已开始传"。 */
+    private static final byte[] TAR_MAGIC = "ustar".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
     private static final int CHUNK = 1024 * 1024;
 
@@ -136,7 +150,7 @@ public final class OtaP2pToolPusher {
         s.setTcpNoDelay(true);
         s.connect(new InetSocketAddress(host, PORT), 5000);
         // ★ 注意：这里设的 30000 只是「等首字节」的耐心；
-        //   真正的「传完了」判定在下面改用 LOG_TAIL_IDLE_MS 静默超时。
+        //   真正的「传完了」判定在下面按「是否见到 ustar 魔数」分两阶段静默超时。
         s.setSoTimeout(30000);
         cb.onLog("10086 已连接 → 发送 3 字节 LOG 做只读验证");
             OutputStream os = s.getOutputStream();
@@ -150,17 +164,31 @@ public final class OtaP2pToolPusher {
             InputStream in = s.getInputStream();
             byte[] buf = new byte[64 * 1024];
             long total = 0;
-            // ★ 车机发完 tar **不关连接**（和 OTA 一样是 fire-and-forget），
-            //   所以不能用「读到 EOF」判结束，否则必然吃 SocketTimeoutException。
-            //   这里改为：连续 LOG_TAIL_IDLE_MS 没新数据就视为传完（正常结束，不算失败）。
-            s.setSoTimeout(LOG_TAIL_IDLE_MS);
+            // ★ 车机发完 tar **不关连接**（fire-and-forget）：不能靠 EOF 判结束，靠静默。
+            // ★★ 2026-12-07 修正：静默阈值分两阶段 ——
+            //   ① 没见到 ustar 魔数前：3B 前缀之后车机在 fork /bin/tar 打包，
+            //      需要 LOG_TAR_WAIT_MS（60s）耐心，旧代码 6s 就放弃 ⇒ 只落盘 3B 前缀。
+            //   ② 见到魔数后：tar 正文几百毫秒传完，LOG_TAIL_IDLE_MS（6s）收尾即可。
+            long start = System.currentTimeMillis();
+            boolean sawTar = false;
+            byte[] carry = new byte[TAR_MAGIC.length - 1];   // 跨 read 边界的尾巴
+            int[] carryLen = new int[1];
+            s.setSoTimeout(LOG_TAR_WAIT_MS);
             while (true) {
                 int n;
                 try {
                     n = in.read(buf);
                 } catch (java.net.SocketTimeoutException e) {
-                    cb.onLog("（" + LOG_TAIL_IDLE_MS / 1000 + "s 无新数据，视车机已传完 —— "
-                            + "10086 不会主动关连接，这是正常结束，不是失败）");
+                    long waited = System.currentTimeMillis() - start;
+                    if (sawTar) {
+                        cb.onLog("（" + LOG_TAIL_IDLE_MS / 1000 + "s 无新数据，tar 已传完 —— "
+                                + "10086 不主动关连接，这是正常结束）");
+                    } else {
+                        cb.onLog("✖ 等待 " + waited / 1000 + "s 仍未见到 tar 魔数 "
+                                + "（累计 " + total + " B）。"
+                                + (total <= 3 ? "只收到 3B LOG 前缀 ⇒ 车端 tar 未生成 / fopen 失败。"
+                                        : "车端 tar 可能打包未完成或回的不是 log_service.tar。"));
+                    }
                     break;
                 }
                 if (n < 0) {
@@ -168,6 +196,20 @@ public final class OtaP2pToolPusher {
                 }
                 tar.write(buf, 0, n);
                 total += n;
+                // 已收前缀里扫魔数：命中即切到短收尾超时
+                if (!sawTar && containsMagic(buf, n, carry, carryLen)) {
+                    sawTar = true;
+                    s.setSoTimeout(LOG_TAIL_IDLE_MS);
+                    cb.onLog("✔ 已见 tar 魔数 ustar（累计 " + total + " B），等待 tar 传完…");
+                }
+                if (!sawTar) {
+                    // 保留最近的尾巴以跨 read 边界匹配魔数
+                    int keep = Math.min(n, TAR_MAGIC.length - 1);
+                    if (keep > 0) {
+                        System.arraycopy(buf, n - keep, carry, 0, keep);
+                        carryLen[0] = keep;
+                    }
+                }
                 if (cb != null && total % (1024 * 1024) < buf.length) {
                     cb.onLog("收到日志分片，累计 " + total + " 字节");
                 }
@@ -180,6 +222,17 @@ public final class OtaP2pToolPusher {
             if (total > 0) {
                 tar.close();
                 tar = null;
+                // ★ 3B 前缀不是 tar：落盘保留供取证，但**不得判为拉取成功**。
+                boolean tarOk;
+                try (java.io.RandomAccessFile probe = new java.io.RandomAccessFile(out, "r")) {
+                    tarOk = sawTar && findTarStart(probe, probe.length()) >= 0;
+                }
+                if (!tarOk) {
+                    cb.onLog("✖ 只收到 " + total + " 字节前缀响应，非完整 tar —— "
+                            + "未解析到 log_service.tar，不能据此判定刷写结果。"
+                            + "原始字节已留存 " + out.getAbsolutePath());
+                    return -2;
+                }
                 cb.onLog("已保存 → " + out.getAbsolutePath());
                 extractLog(out, cb);
             } else {
@@ -309,6 +362,26 @@ public final class OtaP2pToolPusher {
         }
     }
 
+    /** 在本次 read 的字节（含上次尾巴）里找 tar 魔数；供流式接收判定「tar 已开始」。 */
+    private static boolean containsMagic(byte[] buf, int n, byte[] carry, int[] carryLen) {
+        byte[] joined;
+        if (carryLen[0] > 0) {
+            joined = new byte[carryLen[0] + n];
+            System.arraycopy(carry, 0, joined, 0, carryLen[0]);
+            System.arraycopy(buf, 0, joined, carryLen[0], n);
+        } else {
+            joined = buf;
+        }
+        for (int i = 0; i + TAR_MAGIC.length <= joined.length; i++) {
+            boolean hit = true;
+            for (int j = 0; j < TAR_MAGIC.length; j++) {
+                if (joined[i + j] != TAR_MAGIC[j]) { hit = false; break; }
+            }
+            if (hit) return true;
+        }
+        return false;
+    }
+
     /**
      * 找到标准 tar 的第一个记录头位置。
      *
@@ -405,6 +478,36 @@ private static boolean looksTextual(String name) {
             //   ⇒ 必须留足让车机「第二次 recv」真正返回的时间。
             Thread.sleep(FILENAME_GAP_MS);
 
+            // ★★ 2026-12-07 取证修正：③ 发文件体期间开后台 drain 读线程。
+            //   Ghidra 反编译 cfmoto_P2p_server 收包循环：recv EAGAIN/EINTR 时会
+            //   send(sock, 3 字节 ACK) 并记 "ack**************"。手机侧若全程不读，
+            //   ACK 在接收缓冲堆积 ⇒ 可能把车端发送窗口顶死（反压）⇒ 收包停滞。
+            //   drain 只吸收并计数，不写文件、不发帧；OTA 发出前停止，避免吞掉回包。
+            final long[] drainBytes = {0};
+            final int[] drainPackets = {0};
+            final boolean[] drainStop = {false};
+            Thread drainer = new Thread(() -> {
+                try {
+                    s.setSoTimeout(300);
+                } catch (Exception ignored) {
+                }
+                byte[] rb = new byte[4096];
+                while (!drainStop[0] && !s.isClosed()) {
+                    try {
+                        int n = s.getInputStream().read(rb);
+                        if (n <= 0) break;
+                        drainBytes[0] += n;
+                        drainPackets[0]++;
+                    } catch (SocketTimeoutException e) {
+                        continue;
+                    } catch (Exception e) {
+                        break;                   // 连接断/重置：收工，交回主线程处理
+                    }
+                }
+            }, "p2ptool-rx-drain");
+            drainer.setDaemon(true);
+            drainer.start();
+
             // ③ 文件体
             long sent = 0;
             byte[] buf = new byte[CHUNK];
@@ -426,6 +529,17 @@ private static boolean looksTextual(String name) {
                 }
             }
             os.flush();
+            // 发完即停 drain，把 socket 读权交回主线程；汇总吸收到的 ACK（不据此判成败）
+            drainStop[0] = true;
+            try {
+                drainer.join(600);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            if (drainBytes[0] > 0) {
+                cb.onLog("← ③ 期间后台吸收车端 " + drainPackets[0] + " 个 ACK/响应报文，共 "
+                        + drainBytes[0] + " B（recv EAGAIN 流控，已读走避免反压；不作为回包/失败判据）");
+            }
             cb.onLog("→ ③ 文件体发送完成：" + sent + " 字节");
             if (sent != total) {
                 cb.onLog("✖ 发送字节数与文件长度不符，放弃触发刷写");
@@ -499,6 +613,7 @@ private static boolean looksTextual(String name) {
         byte[] buf = new byte[65536];
         int acks = 0;
         boolean gotAnything = false;
+        boolean[] rstSeen = {false};
         cb.onLog("→ 观察车机反应（" + OBSERVE_WAIT_MS / 1000 + "s）。"
                 + "★ 10086 这条正常情况不回包；刷写与否请随后点「拉取车机日志(LOG)」确认");
         try {
@@ -515,7 +630,19 @@ private static boolean looksTextual(String name) {
                 } catch (SocketTimeoutException e) {
                     continue;
                 } catch (Exception e) {
-                    cb.onLog("   ! 读异常：" + e);
+                    // ★★ 2026-12-07 取证修正：成功路径本身会 ioctl(0x4544) 触发车机重启
+                    //   ⇒ TCP RST。RST 与「已触发刷写」相容，**不是失败判据**。
+                    //   本地完整备份的 11-22 成功会话逐行坐实：
+                    //   recv finish → start OTA → VerifyChecksum is 0 →
+                    //   Vendor_Data_Write_String is 0 → ioctl → 重启（RST）。
+                    if (isReset(e)) {
+                        rstSeen[0] = true;
+                        cb.onLog("← 连接被重置（RST：" + e + "）—— 车端进程退出/重启，"
+                                + "与 ioctl(0x4544) 触发刷写相容；不作为异常失败。"
+                                + "是否真刷入请用 LOG / SSH 读分区确认");
+                    } else {
+                        cb.onLog("   ! 读异常：" + e);
+                    }
                     break;
                 }
                 if (n < 0) {
@@ -553,14 +680,27 @@ private static boolean looksTextual(String name) {
         } catch (Exception e) {
             cb.onLog("   ! 观察异常：" + e);
         }
-        if (!gotAnything) {
+        if (rstSeen[0]) {
+            cb.onLog("   ✔ 观察窗口以 RST 结束 —— 按成功路径相容处理，本次推送仍记完成；"
+                    + "最终以车端 LOG / 分区版本为准，不以 RST 判失败。");
+        } else if (!gotAnything) {
             cb.onLog("   ⚠ 车机 " + OBSERVE_WAIT_MS / 1000 + "s 内零字节、连接未断。"
-                    + "这在 10086 上属正常（该协议不回包），但也意味着"
-                    + "「包是否收全 / 校验是否通过 / ioctl 是否触发」手机侧一律看不到。");
-            cb.onLog("   ⇒ 下一步：点「拉取车机日志(LOG）」，看服务侧 totalFileSize / recv file size / checksum 三行。");
+                    + "10086 协议本就不回包，但这也意味着"
+                    + "「包是否收全 / 校验是否通过 / ioctl 是否触发」手机侧看不到。");
+            cb.onLog("   ⇒ 本次更接近「未触发刷写」的迹象；下一步点「拉取车机日志(LOG)」看 totalFileSize / recv file size / checksum。");
         } else {
             cb.onLog("   （收到校验请求 " + acks + " 次）");
         }
+    }
+
+    /** TCP 重置类异常：RST / abort / broken pipe —— 车端进程退出或重启的表现，非失败判据。 */
+    private static boolean isReset(Exception e) {
+        if (e == null) return false;
+        String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("connection reset") || m.contains("software caused connection abort")
+                || m.contains("broken pipe") || m.contains("connection abort")
+                || m.contains("econnreset") || m.contains("ecnnaborted")) return true;
+        return e instanceof java.net.SocketException && m.isEmpty();
     }
 
     /** 发 {@code 0x80000004} ack 帧（二进制 10 字节头 + payload）。 */

@@ -57,3 +57,15 @@
 **同一等级的路径**（本页需 OTA Update 窗口，10950 免按键免窗口），按固件与场景选用。
 **5.2.19 起**两通道都由推送按钮**点击触发**整链，且单 BIN（GEMINI 魔数）与
 OTA zip 同过六项门控。
+
+## LOG 取证与 RST 判据（5.2.28）
+
+- **LOG 拉取**（`ota/OtaP2pToolPusher.probeLog`）：车机先回 3B `LOG` 前缀，再 `fork /bin/tar`
+  打包整个 `log_service/`，之后才发长度/文件名/tar。故未见到 `ustar` 魔数前等 60s，
+  见到后 6s 收尾；只回 3B 前缀时**不算成功**（返回 -2、原始字节留存），不据此判刷写结果。
+- **EAGAIN ACK**：车端收包循环遇 `recv` 重试会回 3B ACK；③ 发文件体期间由后台线程吸收计数，
+  避免接收缓冲堆积反压，不作为回包/失败判据。
+- **RST 不是失败判据**：成功路径 `VerifyChecksum is 0 → Vendor_Data_Write_String is 0 →
+  ioctl(0x4544) → 重启` 本身就会让 TCP RST。观察窗以 RST 结束仍记推送完成；
+  是否真刷入以车端 LOG / SSH 读分区为准。15s 零字节且连接未断则更接近"未触发刷写"。
+- 取证详见 `dist/ota-diagnostics/2026-12-07/analysis-本地镜像取证与取证方案.md`。

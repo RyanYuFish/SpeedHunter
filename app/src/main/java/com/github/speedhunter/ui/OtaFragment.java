@@ -783,9 +783,12 @@ public final class OtaFragment extends BaseTabFragment
                     });
             main.post(() -> {
                 if (n > 0) {
-                    append("LOG 取证完成，共 " + n + " 字节");
+                    append("LOG 取证完成，共 " + n + " 字节（已解析 tar）");
                     append("★ 看上面带 [文件名] 的行：recv file size 是否等于 totalFileSize、"
                             + "有没有 No checksum found、有没有 ioctl/upgrade 触发记录");
+                } else if (n == -2) {
+                    append("✖ LOG 只回前缀、非完整 tar —— 车端 tar 可能还没打包完或 fopen 失败。"
+                            + "原始字节已留存，可稍后重试；最终以车端 SSH 取日志为准");
                 } else {
                     append("✖ LOG 拉取失败 —— 确认写包服务已就绪（P2P 已建组、"
                             + "OTA Update 窗口常驻时它应OPEN）");

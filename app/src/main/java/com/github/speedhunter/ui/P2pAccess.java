@@ -95,6 +95,11 @@ final class P2pAccess {
             else pending = null;
             return;
         }
+        if (isHotspotActive(wifi)) {
+            status.accept("扫描未启动：手机个人热点已开启，Wi-Fi Direct 无法同时使用。请关闭热点后重试。");
+            pending = null;
+            return;
+        }
         Runnable action = pending;
         pending = null;
         action.run();
@@ -112,6 +117,15 @@ final class P2pAccess {
                     }
                 }).setNegativeButton("取消", (d, w) -> pending = null)
                 .setOnCancelListener(d -> pending = null).show();
+    }
+
+    private static boolean isHotspotActive(WifiManager wifi) {
+        try {
+            Object state = wifi.getClass().getMethod("getWifiApState").invoke(wifi);
+            return state instanceof Integer && (Integer) state == 13; // WIFI_AP_STATE_ENABLED
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     void onResume() {

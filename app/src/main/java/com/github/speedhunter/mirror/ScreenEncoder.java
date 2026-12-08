@@ -19,7 +19,8 @@ final class ScreenEncoder {
     private final Consumer<byte[]> frame;
     private final Consumer<String> error, log;
     private final boolean smooth;
-    private final int targetFps;
+    private volatile int targetFps;
+    private int configuredFps=-1;
     private final Object snapshotLock=new Object();
     private long totalEncoded, totalSubmitted, lastOutputMs;
     static final class Snapshot {
@@ -73,17 +74,22 @@ final class ScreenEncoder {
         this.smooth=smooth; this.performance=performance;
         thread.start(); handler=new Handler(thread.getLooper());
     }
+    /** Switch tier without consuming a new MediaProjection token; forces encoder rebuild. */
+    void setTargetFps(int fps) { targetFps=fps; }
     void configure(int w,int h) { handler.post(() -> {
-        if(closed || (codec!=null && width==w && height==h)) return;
+        if(closed || (codec!=null && width==w && height==h && configuredFps==targetFps)) return;
         try {
             if(w<16 || h<16 || w>1920 || h>1920 || (long)w*h>2073600)
                 throw new IllegalArgumentException("仪表请求的分辨率不受支持："+w+"×"+h);
-            releaseCodec(); width=w; height=h; delivered=false; nextAttempt=0; attempts.clear();
+            releaseCodec(); width=w; height=h; configuredFps=targetFps; delivered=false; nextAttempt=0; attempts.clear();
             phase="枚举编码器";
             Set<String> seen=new HashSet<>();
             List<MediaCodecInfo> infos=new ArrayList<>(Arrays.asList(new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()));
             // Android's known software codecs are last; keep vendor ordering otherwise.
             infos.sort(Comparator.comparingInt(i -> isKnownSoftware(i.getName()) ? 1 : 0));
+            // 25.x high-refresh tier: try 60, then 30/15 without a new projection token.
+            int[] fpsPasses = targetFps>=60 ? new int[]{60,30,15}
+                    : (targetFps>15 ? new int[]{targetFps,15} : new int[]{targetFps});
             for(MediaCodecInfo info:infos) {
                 if(!info.isEncoder() || !seen.add(info.getName())) continue;
                 boolean avc=false;
@@ -98,11 +104,12 @@ final class ScreenEncoder {
                     for(MediaCodecInfo.CodecProfileLevel profile:caps.profileLevels)
                         if(profile.profile==MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) baseline=true;
                     MediaCodecInfo.VideoCapabilities video=caps.getVideoCapabilities();
-                    for(int pass=0;pass<2;pass++) {
-                        int fps=pass==0?targetFps:Math.min(15,targetFps); // 15 FPS remains the compatibility fallback
+                    for(int pass=0;pass<fpsPasses.length;pass++) {
+                        int fps=fpsPasses[pass];
                         if(video!=null && !video.areSizeAndRateSupported(w,h,fps)) continue;
-                        int rate=smooth?(fps>=30?2000000:(fps>=20?1200000:(fps>=15?800000:500000)))
-                                :(fps>=30?2500000:(fps>=20?2000000:1000000));
+                        int rate=smooth
+                                ?(fps>=60?3200000:(fps>=30?2000000:(fps>=20?1200000:(fps>=15?800000:500000))))
+                                :(fps>=60?4000000:(fps>=30?2500000:(fps>=20?2000000:1000000)));
                         if(video!=null) rate=video.getBitrateRange().clamp(rate);
                         // GOP=1 rather than all-I(0), which some vendor OMX encoders reject.
                         // Retry without a forced profile, even when advertised Baseline fails.
@@ -127,9 +134,21 @@ final class ScreenEncoder {
                 format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
                 format.setInteger(MediaFormat.KEY_BIT_RATE,a.bitrate);
                 format.setInteger(MediaFormat.KEY_FRAME_RATE,a.fps);
-                if(smooth && Build.VERSION.SDK_INT>=29) format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,(float)a.fps);
+                if(smooth && Build.VERSION.SDK_INT>=26) {
+                    format.setInteger(MediaFormat.KEY_OPERATING_RATE,a.fps);
+                    format.setInteger(MediaFormat.KEY_LATENCY,1);
+                }
+                if(smooth && Build.VERSION.SDK_INT>=29) {
+                    format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,(float)a.fps);
+                    // Every IDR is self-contained; helps the in-vehicle decoder recover after loss.
+                    format.setInteger("prepend-sps-pps-to-idr-frames",1);
+                }
                 format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
-                if(a.baseline) format.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+                if(a.baseline) {
+                    format.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+                    // 1024x600@60 needs level 3.2 (216k MB/s); lower tiers stay at default.
+                    if(a.fps>=60) format.setInteger(MediaFormat.KEY_LEVEL,MediaCodecInfo.CodecProfileLevel.AVCLevel32);
+                }
                 codec=MediaCodec.createByCodecName(a.name);
                 phase="配置编码器"; codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
                 phase="创建输入 Surface"; surface=codec.createInputSurface();

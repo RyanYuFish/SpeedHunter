@@ -36,8 +36,15 @@
                     android:layout_weight="1" />
 
                 <ImageButton
+                    android:id="@+id/btn_mirror_settings"
+                    style="@style/TopIconButton"
+                    android:contentDescription="投屏设置"
+                    android:src="@drawable/ic_tune" />
+
+                <ImageButton
                     android:id="@+id/btn_clear_log"
                     style="@style/TopIconButton"
+                    android:layout_marginStart="2dp"
                     android:contentDescription="清空日志"
                     android:src="@drawable/ic_delete_log" />
             </LinearLayout>
@@ -72,14 +79,82 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="投屏二维码 / 连接信息"
+                        android:text="Wi-Fi Direct 连接仪表（推荐）"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 
                     <TextView
                         style="@style/ParamHelp"
                         android:layout_marginTop="2dp"
-                        android:text="使用相机扫描仪表投屏二维码，自动填入并解析连接信息；也可粘贴完整 URL。无需运行官方 App，也无需启用 LSPosed。" />
+                        android:text="与 OTA 推送一致：扫描仪表 → 点设备行连接 → 建组后开始投屏。仪表需停在投屏页并开启附近设备权限。" />
+
+                    <TextView
+                        android:id="@+id/tv_mirror_p2p_status"
+                        style="@style/ParamHelp"
+                        android:layout_marginTop="8dp"
+                        android:text="尚未扫描仪表" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_mirror_p2p_scan"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="扫描仪表"
+                            app:icon="@drawable/ic_connect_without_contact" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_mirror_p2p_disconnect"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:enabled="false"
+                            android:text="停止连接/断开" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/box_mirror_peers"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                app:cardCornerRadius="22dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorOutline"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="二维码备选"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        style="@style/ParamHelp"
+                        android:layout_marginTop="2dp"
+                        android:text="P2P 扫描不可用时再扫码或粘贴 URL；已建组时无需二维码。" />
 
                     <EditText
                         android:id="@+id/et_mirror_url"
@@ -146,13 +221,11 @@
                         android:layout_marginTop="2dp"
                         android:text="仪表停留在投屏二维码页，手机开启 WLAN、关闭个人热点。允许 SpeedHunter 使用附近设备（旧系统需定位）及共享屏幕；切换至导航 App 后继续投影。" />
 
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switch_smooth"
-                        android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:checked="true" android:text="流畅模式（连续帧，使用下方档位）" />
-                    <TextView style="@style/ParamHelp" android:text="默认最高档 30fps（编码器不支持时自动回退 15fps）；若仪表花屏可降档后重连。切换档位需停止后重新开始。" />
-                    <Spinner android:id="@+id/spinner_mirror_quality"
-                        android:layout_width="match_parent" android:layout_height="48dp" />
+                    <TextView
+                        android:id="@+id/tv_mirror_settings_summary"
+                        style="@style/ParamHelp"
+                        android:layout_marginTop="2dp"
+                        android:text="当前：60fps / 3200kbps · 连续帧（点右上角图标进入投屏设置）" />
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_start_mirror"
                         android:layout_width="match_parent"
@@ -164,14 +237,8 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_mirror_test" style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:text="打开流畅度测试画面" />
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_ec_probe"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="选择仪表" />
+                        android:text="打开流畅度测试画面" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_stop_mirror"
