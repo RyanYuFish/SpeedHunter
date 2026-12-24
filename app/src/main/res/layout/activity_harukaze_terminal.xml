@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 现代深炭代码主题终端（忠实保留原始输出，提供通道芯片 / 快捷按键栏 / 内联上传进度） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root_hk_terminal"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#111318"
+    android:orientation="vertical">
+
+    <!-- 顶栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#181B22"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="8dp">
+
+        <ImageButton
+            android:id="@+id/btn_term_back"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="返回"
+            android:padding="8dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="#E6EDF3" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="仪表终端"
+                android:textColor="#E6EDF3"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_term_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="准备连接…"
+                android:textColor="#7EE787"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_term_files"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="文件"
+            android:textColor="#A5D6FF"
+            app:icon="@drawable/ic_folder"
+            app:iconTint="#A5D6FF" />
+
+        <ImageButton
+            android:id="@+id/btn_term_more"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="更多操作"
+            android:padding="8dp"
+            android:src="@drawable/ic_more_vert"
+            app:tint="#C9D1D9" />
+    </LinearLayout>
+
+    <!-- 终端输出视口 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ScrollView
+            android:id="@+id/sv_term"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:padding="12dp"
+            android:scrollbarStyle="insideOverlay">
+
+            <TextView
+                android:id="@+id/tv_term_output"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:lineSpacingMultiplier="1.2"
+                android:text=""
+                android:textColor="#E6EDF3"
+                android:textIsSelectable="true"
+                android:textSize="12.5sp" />
+        </ScrollView>
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_term_bottom"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="12dp"
+            android:text="回到底部"
+            android:textColor="#E6EDF3"
+            android:visibility="gone"
+            app:chipBackgroundColor="#2D333B"
+            app:chipStrokeColor="#444C56"
+            app:chipStrokeWidth="1dp" />
+    </FrameLayout>
+
+    <!-- 内联安全上传进度条 -->
+    <LinearLayout
+        android:id="@+id/box_term_upload"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#1D222B"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/pb_term_upload"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="100"
+            app:indicatorColor="#7EE787"
+            app:trackColor="#30363D"
+            app:trackCornerRadius="4dp"
+            app:trackThickness="6dp" />
+
+        <TextView
+            android:id="@+id/tv_term_upload_pct"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="monospace"
+            android:text="0%"
+            android:textColor="#7EE787"
+            android:textSize="11sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_term_upload_cancel"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:text="取消"
+            android:textColor="#FF7B72"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- 横向快捷按键芯片条 -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#161920"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/box_term_keys"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp" />
+    </HorizontalScrollView>
+
+    <!-- 底部命令输入坞 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#181B22"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp">
+
+        <ImageButton
+            android:id="@+id/btn_term_upload"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="上传文件"
+            android:padding="9dp"
+            android:src="@drawable/ic_upload"
+            app:tint="#A5D6FF" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/M3OutlinedInput"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            app:boxBackgroundColor="#0D1117"
+            app:boxStrokeColor="#30363D"
+            app:hintEnabled="false">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_term_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:hint="输入 shell 命令…"
+                android:imeOptions="actionSend"
+                android:inputType="textNoSuggestions"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:singleLine="true"
+                android:textColor="#E6EDF3"
+                android:textColorHint="#6E7681"
+                android:textSize="13sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_term_send"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="发送"
+            app:backgroundTint="#238636"
+            app:cornerRadius="16dp"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+</LinearLayout>

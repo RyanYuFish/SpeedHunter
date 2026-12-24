@@ -42,7 +42,7 @@
             android:layout_marginTop="4dp"
             android:text="默认 60fps / 3200kbps。手机编码器不支持时自动回退 30/15fps；仪表 15 秒未出帧也会降档重试。切换档位后重新开始投屏即可生效。" />
 
-        <com.google.android.material.card.MaterialCardView style="@style/CardBlock">
+        <com.google.android.material.card.MaterialCardView style="@style/M3CardSection">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -61,11 +61,19 @@
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <Spinner
-                    android:id="@+id/spinner_mirror_quality"
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/M3DropdownInput"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="6dp" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="投屏档位">
+
+                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                        android:id="@+id/spinner_mirror_quality"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="none" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/sw_smooth"
@@ -89,7 +97,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.card.MaterialCardView style="@style/CardBlock">
+        <com.google.android.material.card.MaterialCardView style="@style/M3CardSection">
 
             <LinearLayout
                 android:layout_width="match_parent"

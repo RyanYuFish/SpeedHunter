@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  仪表壁纸推送（socket_l 10950）
-    ① 连接仪表：Wi-Fi Direct 扫描/连接（跨车辆通用）+ 系统 WLAN + 探测 10950
-    ② 选图裁切（uCrop）：大图 2.png 1024×600（主页）/ 小图 1.png 307×460（速度卡），裁哪张推哪张
-    ③ 现成 ZIP 直推 + Material You 进度条
-  车机地址只有 192.168.0.1 与 192.168.49.1（外部已验证，不做推导）。
+  仪表壁纸推送（二级页，自原底栏 Tab 迁入「应用」Tab 车模替换分区）
+    ① 连接仪表：Wi-Fi Direct 扫描/连接 + 系统 WLAN + 探测 10950
+    ② 选图裁切（uCrop）：大图 2.png 1024×600（主页）/ 小图 1.png 307×460（速度卡）
+    ③ 现成 ZIP 直推 + M3 进度条 + LogPane 日志
 -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -18,7 +17,9 @@
         android:id="@+id/wallpaper_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -29,12 +30,18 @@
             android:paddingEnd="18dp"
             android:paddingBottom="24dp">
 
-            <!-- 顶栏 -->
+            <!-- 顶栏：返回 + 清空日志 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_back"
+                    style="@style/NavCircleButton"
+                    android:contentDescription="返回"
+                    android:src="@drawable/ic_arrow_back" />
 
                 <Space
                     android:layout_width="0dp"
@@ -60,14 +67,7 @@
 
             <!-- ① 连接仪表 -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -81,15 +81,15 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
-                            android:background="@drawable/bg_badge"
-                            android:gravity="center"
-                            android:text="1"
-                            android:textColor="?attr/colorOnPrimaryContainer"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
+                        <FrameLayout style="@style/SectionIconContainer">
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_connect_without_contact"
+                                app:tint="?attr/colorOnSecondaryContainer" />
+                        </FrameLayout>
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -112,7 +112,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="扫描仪表"
-                            app:icon="@drawable/ic_connect_without_contact" />
+                            app:icon="@drawable/ic_search" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/wp_p2p_disconnect"
@@ -130,7 +130,7 @@
                         android:id="@+id/wp_peer_list"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:orientation="vertical" />
 
                     <TextView
@@ -138,7 +138,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_log_pane"
                         android:fontFamily="monospace"
+                        android:padding="10dp"
                         android:text="未扫描"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
@@ -165,21 +167,14 @@
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:text="系统 WLAN"
-                            app:icon="@drawable/ic_tune" />
+                            app:icon="@drawable/ic_wifi" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ② 选图裁切 -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -193,15 +188,15 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
-                            android:background="@drawable/bg_badge"
-                            android:gravity="center"
-                            android:text="2"
-                            android:textColor="?attr/colorOnPrimaryContainer"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
+                        <FrameLayout style="@style/SectionIconContainer">
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_tab_wallpaper"
+                                app:tint="?attr/colorOnSecondaryContainer" />
+                        </FrameLayout>
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -215,7 +210,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:lineSpacingMultiplier="1.3"
                         android:text="裁了哪张就推哪张：大图 2.png 1024×600（主页），小图 1.png 307×460（速度卡）。"
                         android:textAppearance="?attr/textAppearanceBodySmall"
@@ -238,12 +233,13 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="96dp"
                                 android:background="@drawable/bg_log_pane"
+                                android:clipToOutline="true"
                                 android:contentDescription="大图预览"
                                 android:scaleType="centerCrop" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/wallpaper_crop_big"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
@@ -263,12 +259,13 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="96dp"
                                 android:background="@drawable/bg_log_pane"
+                                android:clipToOutline="true"
                                 android:contentDescription="小图预览"
                                 android:scaleType="centerCrop" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/wallpaper_crop_small"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
@@ -283,20 +280,14 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:enabled="false"
-                        android:text="打包并推送到仪表" />
+                        android:text="打包并推送到仪表"
+                        app:icon="@drawable/ic_upload" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ③ 现成 ZIP + 进度 -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -304,10 +295,36 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <FrameLayout style="@style/SectionIconContainer">
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_file_open"
+                                app:tint="?attr/colorOnSecondaryContainer" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:text="现成 ZIP 推送"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/wallpaper_file"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:fontFamily="monospace"
                         android:text="未选择文件"
                         android:textAppearance="?attr/textAppearanceBodySmall"
@@ -337,7 +354,6 @@
                             android:text="推送 ZIP" />
                     </LinearLayout>
 
-                    <!-- Material You 进度条 -->
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/wallpaper_progress"
                         android:layout_width="match_parent"
@@ -361,28 +377,54 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- 日志 -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="传输日志"
-                android:textAppearance="?attr/textAppearanceTitleSmall"
-                android:textColor="?attr/colorOnSurface" />
+            <com.google.android.material.card.MaterialCardView
+                style="@style/M3CardSection">
 
-            <TextView
-                android:id="@+id/wallpaper_log"
-                android:layout_width="match_parent"
-                android:layout_height="260dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_log_pane"
-                android:fadeScrollbars="false"
-                android:fontFamily="monospace"
-                android:padding="12dp"
-                android:scrollbarStyle="insideOverlay"
-                android:scrollbars="vertical"
-                android:text="等待操作…"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="11sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <FrameLayout style="@style/SectionIconContainer">
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_analytics"
+                                app:tint="?attr/colorOnSecondaryContainer" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:text="传输日志"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/wallpaper_log"
+                        android:layout_width="match_parent"
+                        android:layout_height="240dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_log_pane"
+                        android:clipToPadding="false"
+                        android:fadeScrollbars="false"
+                        android:overScrollMode="always"
+                        android:padding="12dp"
+                        android:scrollbarStyle="insideOverlay"
+                        android:scrollbars="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

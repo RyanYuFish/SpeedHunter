@@ -1,10 +1,7 @@
 package com.github.speedhunter.ui;
 
 import android.os.Bundle;
-import android.view.View;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -15,6 +12,7 @@ import com.github.speedhunter.core.HookLog;
 import com.github.speedhunter.mirror.MirrorPortCleaner;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,7 +20,14 @@ import java.util.concurrent.Executors;
 /** 投屏设置二级页：档位与流畅模式；默认 60fps；ROOT 会话占用清理。 */
 public final class MirrorSettingsActivity extends AppCompatActivity {
     private static final int[] FPS = new int[]{60, 30, 20, 15, 10};
-    private Spinner spinner;
+    private static final String[] QUALITY_LABELS = {
+            "25.x 高刷：60fps / 3200kbps（默认）",
+            "兼容：30fps / 2000kbps",
+            "流畅：20fps / 1200kbps",
+            "平衡：15fps / 800kbps",
+            "低负载：10fps / 500kbps"
+    };
+    private MaterialAutoCompleteTextView qualityDropdown;
     private MaterialSwitch swSmooth;
     private TextView tvPortOwnerStatus;
     private MaterialButton btnForceStop, btnRefreshPorts;
@@ -37,16 +42,11 @@ public final class MirrorSettingsActivity extends AppCompatActivity {
         EdgeToEdge.setup(this, findViewById(R.id.root_mirror_settings));
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
 
-        spinner = findViewById(R.id.spinner_mirror_quality);
-        spinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"25.x 高刷：60fps / 3200kbps（默认）", "兼容：30fps / 2000kbps",
-                        "流畅：20fps / 1200kbps", "平衡：15fps / 800kbps", "低负载：10fps / 500kbps"}));
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (ready) saveQuality(pos);
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        qualityDropdown = findViewById(R.id.spinner_mirror_quality);
+        qualityDropdown.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_dropdown_item_1line, QUALITY_LABELS));
+        qualityDropdown.setOnItemClickListener((parent, view, pos, id) -> {
+            if (ready) saveQuality(pos);
         });
 
         swSmooth = findViewById(R.id.sw_smooth);
@@ -58,7 +58,7 @@ public final class MirrorSettingsActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btn_reset_mirror_default).setOnClickListener(v -> {
-            spinner.setSelection(0);
+            qualityDropdown.setText(QUALITY_LABELS[0], false);
             swSmooth.setChecked(true);
             getSharedPreferences("mirror", MODE_PRIVATE).edit()
                     .putInt("quality", 0).putBoolean("qualityV2", true).putBoolean("smooth", true).apply();
@@ -136,7 +136,8 @@ public final class MirrorSettingsActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ready = false;
-        spinner.setSelection(loadQuality(this), false);
+        int q = loadQuality(this);
+        qualityDropdown.setText(QUALITY_LABELS[q], false);
         swSmooth.setChecked(getSharedPreferences("mirror", MODE_PRIVATE).getBoolean("smooth", true));
         ready = true;
         refreshPortOwners();

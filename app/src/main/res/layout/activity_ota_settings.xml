@@ -51,7 +51,7 @@
             android:text="默认推送走 10086（需仪表 OTA Update 窗口）；连不上或不想按键时打开「免按键 OTA」走 10950。" />
 
         <!-- ===== 三个开关 ===== -->
-        <com.google.android.material.card.MaterialCardView style="@style/CardBlock">
+        <com.google.android.material.card.MaterialCardView style="@style/M3CardSection">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -67,7 +67,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_inspect"
+                    android:background="@drawable/bg_log_pane"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="12dp">
@@ -107,7 +107,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_inspect"
+                    android:background="@drawable/bg_log_pane"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="12dp">
@@ -147,7 +147,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_inspect"
+                    android:background="@drawable/bg_log_pane"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="12dp">

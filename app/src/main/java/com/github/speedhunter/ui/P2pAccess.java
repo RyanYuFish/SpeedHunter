@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import androidx.fragment.app.Fragment;
 
 import com.github.speedhunter.ota.CarNet;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -32,22 +33,31 @@ final class P2pAccess {
         this.activity = activity;
         this.status = status;
         permissions = activity.registerForActivityResult(
-                new ActivityResultContracts.RequestMultiplePermissions(), result -> {
-                    requesting = false;
-                    if (closed || pending == null) return;
-                    if (hasPermission()) {
-                        proceed(true);
-                    } else {
-                        String label = Build.VERSION.SDK_INT >= 33 ? "附近设备" : "精确位置";
-                        status.accept("未授予" + label + "权限，Wi-Fi Direct 扫描尚未启动。");
-                        showSettings("需要" + label + "权限",
-                                Build.VERSION.SDK_INT >= 33
-                                        ? "请在应用权限中允许附近设备，返回后继续扫描。"
-                                        : "请在应用权限中允许位置访问；Android 12 请同时开启精确位置。返回后继续扫描。",
-                                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:" + activity.getPackageName())));
-                    }
-                });
+                new ActivityResultContracts.RequestMultiplePermissions(), this::onPermissionResult);
+    }
+
+    P2pAccess(Fragment fragment, Consumer<String> status) {
+        this.activity = fragment.requireActivity();
+        this.status = status;
+        permissions = fragment.registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(), this::onPermissionResult);
+    }
+
+    private void onPermissionResult(java.util.Map<String, Boolean> result) {
+        requesting = false;
+        if (closed || pending == null) return;
+        if (hasPermission()) {
+            proceed(true);
+        } else {
+            String label = Build.VERSION.SDK_INT >= 33 ? "附近设备" : "精确位置";
+            status.accept("未授予" + label + "权限，Wi-Fi Direct 扫描尚未启动。");
+            showSettings("需要" + label + "权限",
+                    Build.VERSION.SDK_INT >= 33
+                            ? "请在应用权限中允许附近设备，返回后继续扫描。"
+                            : "请在应用权限中允许位置访问；Android 12 请同时开启精确位置。返回后继续扫描。",
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + activity.getPackageName())));
+        }
     }
 
     void run(Runnable action) {

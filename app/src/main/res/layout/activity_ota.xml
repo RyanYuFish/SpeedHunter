@@ -117,7 +117,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingMultiplier="1.25"
-                        android:text="① 10086 通道需仪表先进入 OTA Update 模式\n② 刷写不可逆：电量≥25%、非充电、非 Ready\n③ 包不自洽会导致刷写中断，六项检查是本地护栏"
+                        android:text="仪表需处于 OTA Update 模式；电量≥25%、非充电、非 Ready"
                         android:textColor="@color/warn_body"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -126,14 +126,7 @@
 
             <!-- ==================== ① 选择升级包 ==================== -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -147,12 +140,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_file_open"
-                        app:tint="?attr/colorPrimary" />
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_file_open"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -182,7 +178,7 @@
                     android:fontFamily="monospace"
                     android:lineSpacingMultiplier="1.25"
                     android:padding="10dp"
-                    android:text="未自检。支持 .zip 升级包与裸 GEMINI_PACK.BIN；选中后跑六项检查（与 U-Boot 同一套）并读取包内版本：\n① 内层 MD5SUM*　② main 脚本 dataCRC+headerCRC\n③ 分区表 MD5（核对识别数量）　④ 脚本内硬编码 MD5（核对识别数量）\n⑤ SPAPP SquashFS superblock　⑥ GD32_APP S-record 记录校验\n另读取包内版本（version_info，仅展示，不参与放行）\n\n★ 六项全过才允许推送；放行与包来源、版本无关。"
+                    android:text="支持 .zip 与 GEMINI_PACK.BIN，选包后自动执行六项检查，全部通过才允许推送。"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp" />
 
@@ -215,14 +211,7 @@
 
             <!-- ==================== ② 连接仪表 ==================== -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -236,12 +225,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_connect_without_contact"
-                        app:tint="?attr/colorPrimary" />
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_connect_without_contact"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -299,7 +291,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="扫描仪表"
-                            app:icon="@drawable/ic_search_black_24" />
+                            app:icon="@drawable/ic_search" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btn_p2p_disconnect"
@@ -346,26 +338,29 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
-                    <RadioGroup
-                        android:id="@+id/rg_host"
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/cg_host"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="4dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
 
-                        <RadioButton
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/rb_host_0"
+                            style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
                             android:text="192.168.0.1" />
 
-                        <RadioButton
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/rb_host_49"
+                            style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="16dp"
                             android:text="192.168.49.1" />
-                    </RadioGroup>
+                    </com.google.android.material.chip.ChipGroup>
 
                     <TextView
                         android:id="@+id/tv_wifi"
@@ -406,14 +401,7 @@
 
             <!-- ==================== ③ 车机信息 ==================== -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -427,12 +415,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_mobile_info"
-                        app:tint="?attr/colorPrimary" />
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_mobile_info"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -470,14 +461,7 @@
 
             <!-- ==================== ④ 推送与刷写 ==================== -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -491,12 +475,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_transition_push"
-                        app:tint="?attr/colorPrimary" />
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_transition_push"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -566,14 +553,7 @@
 
             <!-- ==================== ⑤ 运行日志 ==================== -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp">
+                style="@style/M3CardSection">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -587,12 +567,15 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_analytics"
-                        app:tint="?attr/colorPrimary" />
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_analytics"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -631,7 +614,7 @@
                 <TextView
                     style="@style/ParamHelp"
                     android:layout_marginTop="10dp"
-                    android:text="协议序列：版本协商 → OTA 启动（fileSize 精确）→ 数据 → 结束帧带 recvOtaFileFinishedFlag:1 → 车机下发 0x10000004 时回 0x80000004。\n\n结束传输 ≠ 刷写完成。唯一成功判据是车机重新上电起来、仪表有响应。传输期间不要断 Wi-Fi、关本 App 或动车机电源；车机起不来且疑在刷写中时禁止反复上电。" />
+                    android:text="传输结束 ≠ 刷写完成，以仪表重新上电且正常响应为准。传输期间请勿断开 Wi-Fi、关闭 App 或断电。" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

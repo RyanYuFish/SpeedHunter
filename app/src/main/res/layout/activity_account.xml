@@ -60,7 +60,7 @@
             android:text="在其他客户端取得 token 与账号 ID 后填入，引导极核 App 以该凭证访问云端。多台设备填同一份凭证即可共同登录同一账号。" />
 
         <!-- ===== ① 登录凭证 ===== -->
-        <com.google.android.material.card.MaterialCardView style="@style/CardBlock">
+        <com.google.android.material.card.MaterialCardView style="@style/M3CardSection">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -71,45 +71,68 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="16dp">
 
-                <TextView
-                    style="@style/CardBlockTitle"
-                    android:text="① 登录凭证" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_key"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
+
+                    <TextView
+                        style="@style/CardBlockTitle"
+                        android:layout_marginStart="10dp"
+                        android:text="① 登录凭证" />
+                </LinearLayout>
 
                 <TextView
                     style="@style/ParamHelp"
+                    android:layout_marginTop="6dp"
                     android:text="从 Shadowrocket 日志 / 几何面板等取得。token 只保存在本机模块配置中，不会回显到日志或状态区。" />
 
-                <TextView
-                    style="@style/ParamTitle"
-                    android:text="token（Bearer）" />
-
-                <EditText
-                    android:id="@+id/et_account_token"
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/M3OutlinedInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:hint="粘贴 token"
-                    android:inputType="text|textNoSuggestions|textVisiblePassword"
-                    android:maxLines="3"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant" />
+                    android:layout_marginTop="12dp"
+                    android:hint="token（Bearer）"
+                    app:endIconMode="password_toggle">
 
-                <TextView
-                    style="@style/ParamTitle"
-                    android:text="账号 ID（userId）" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_account_token"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:inputType="textPassword|textNoSuggestions"
+                        android:maxLines="3"
+                        android:textAppearance="?attr/textAppearanceBodySmall" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-                <EditText
-                    android:id="@+id/et_account_userid"
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/M3OutlinedInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:hint="粘贴 userId"
-                    android:inputType="text|textNoSuggestions"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant" />
+                    android:layout_marginTop="10dp"
+                    android:hint="账号 ID（userId）"
+                    app:endIconMode="clear_text">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_account_userid"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:inputType="text|textNoSuggestions"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBodySmall" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <View style="@style/ParamDivider" />
 
@@ -174,7 +197,7 @@
         </com.google.android.material.card.MaterialCardView>
 
         <!-- ===== ② 签到与积分任务 ===== -->
-        <com.google.android.material.card.MaterialCardView style="@style/CardBlock">
+        <com.google.android.material.card.MaterialCardView style="@style/M3CardSection">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -185,9 +208,27 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="16dp">
 
-                <TextView
-                    style="@style/CardBlockTitle"
-                    android:text="② 签到与积分任务" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout style="@style/SectionIconContainer">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_analytics"
+                            app:tint="?attr/colorOnSecondaryContainer" />
+                    </FrameLayout>
+
+                    <TextView
+                        style="@style/CardBlockTitle"
+                        android:layout_marginStart="10dp"
+                        android:text="② 签到与积分任务" />
+                </LinearLayout>
 
                 <TextView
                     style="@style/ParamHelp"

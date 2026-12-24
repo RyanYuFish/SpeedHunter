@@ -39,6 +39,9 @@
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!--
       ★★★ 必须声明 INTERNET，否则「最后一公里」整条链路都是静默失效的（2026-10-05 实测）：
         ① Socket.connect() 在无 INTERNET 权限的进程里抛 SecurityException ——
@@ -153,10 +156,10 @@
 
         <!--
           ★ 单宿主 Activity（唯一入口 / LAUNCHER）：常驻底栏 + 5 个 Fragment
-            （骑行记录 / OTA 推送 / 壁纸推送 / 仪表投屏 / 车辆诊断）。
+            （应用 / OTA 推送 / HaruKaze / 仪表投屏 / 车辆诊断）。
             切 tab 只换 Fragment，底栏实例不重建 —— 这是 Material Design 的规范范式，
             也是消除「底栏抖动 / 无点击波纹 / 快速点击闪烁」的根因修复。
-            外部入口（OtaPushService / StandaloneMirrorService 的通知）用
+            外部入口（OtaPushService / StandaloneMirrorService / HaruLinkKeeperService 的通知）用
             EXTRA_TAB 指定初始 tab。
             adb: am start -n com.github.speedhunter/.ui.MainActivity
         -->
@@ -250,6 +253,44 @@
             android:label="投屏设置"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
             android:theme="@style/AppTheme" />
+
+        <!-- 仪表壁纸推送二级页（自原底栏 Tab 迁入「应用」Tab 车模替换分区） -->
+        <activity
+            android:name=".ui.WallpaperActivity"
+            android:exported="false"
+            android:label="仪表壁纸推送"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
+            android:theme="@style/AppTheme" />
+
+        <!-- HaruKaze 二级页：统一文件管理器（10088 / SSH 双通道）、现代终端、连接与密钥设置 -->
+        <activity
+            android:name=".ui.HaruKazeFileManagerActivity"
+            android:exported="false"
+            android:label="仪表文件管理"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name=".ui.HaruKazeTerminalActivity"
+            android:exported="false"
+            android:label="仪表终端"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
+            android:theme="@style/AppTheme.Terminal" />
+
+        <activity
+            android:name=".ui.HaruKazeSettingsActivity"
+            android:exported="false"
+            android:label="HaruKaze 设置"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density|fontScale"
+            android:theme="@style/AppTheme" />
+
+        <!-- P2P 保链 + 7z dump 进度前台服务 -->
+        <service
+            android:name=".harukaze.HaruLinkKeeperService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- 开关的跨进程读取通道：hook 进程（com.cfmoto）从这里 query -->
         <provider

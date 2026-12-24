@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 应用页功能分区：M3 tonal 容器（无描边、超大圆角），对齐系统设置的分组观感 -->
+<!-- 应用页功能分区：与 M3CardSection 统一为 24dp 圆角 + colorSurfaceContainerLow -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="?attr/colorSurfaceContainer" />
-    <corners android:radius="28dp" />
+    <solid android:color="?attr/colorSurfaceContainerLow" />
+    <corners android:radius="24dp" />
 </shape>

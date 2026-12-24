@@ -229,6 +229,14 @@ public final class RideFragment extends BaseTabFragment {
                         showColorPicker();
                     }
                 });
+        view.findViewById(R.id.row_wallpaper_entry).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(requireActivity(), WallpaperActivity.class));
+            } catch (Throwable t) {
+                Toast.makeText(requireContext(), "打不开壁纸推送页：" + t,
+                        Toast.LENGTH_LONG).show();
+            }
+        });
         swNitro.setChecked(prefs.getBoolean(Keys.KEY_NITRO_UI, false));
         swAbs.setChecked(prefs.getBoolean(Keys.KEY_ABS_UI, false));
         updateCustomKeySummary();

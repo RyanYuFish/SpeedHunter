@@ -10,20 +10,15 @@ import android.net.wifi.p2p.WifiP2pInfo;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.util.List;
-
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
 
 import com.github.speedhunter.R;
 import com.github.speedhunter.ota.CarNet;
@@ -34,22 +29,19 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.yalantis.ucrop.UCrop;
 
-/**
- * 仪表壁纸推送。
- *
- * <p>① 连接：Wi-Fi Direct 扫描/连接（{@link CarP2p}，跨车辆通用）+ 系统 WLAN + 探测 10950；<br>
- * ② 裁切：uCrop（官方 README 用法），裁了哪张就推哪张；<br>
- * ③ 打包并推送，或直接选现成 ZIP。</p>
- *
- * <p>车机地址只有 192.168.0.1 / 192.168.49.1（外部已验证），用 {@link CarNet#resolveCarHost}
- * 在两者间做 TCP 握手选择，<b>不做任何推导</b>。</p>
- */
-public final class WallpaperFragment extends BaseTabFragment {
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
-    @Override
-    protected int getLayoutId() {
-        return R.layout.activity_wallpaper;
-    }
+/**
+ * 仪表壁纸推送二级页（自原底栏 Tab 迁入「应用」Tab 车模替换分区）。
+ *
+ * <p>① 连接：Wi-Fi Direct 扫描/连接（{@link CarP2p}）+ 系统 WLAN + 探测 10950；<br>
+ * ② 裁切：uCrop，裁了哪张就推哪张；<br>
+ * ③ 打包并推送，或直接选现成 ZIP。</p>
+ */
+public final class WallpaperActivity extends AppCompatActivity {
 
     private File staged;
     private File croppedSmall;
@@ -61,12 +53,12 @@ public final class WallpaperFragment extends BaseTabFragment {
     private volatile boolean p2pConnected;
     private String connectedPeerMac;
     private WifiP2pDevice selectedP2p;
-    private List<WifiP2pDevice> lastPeers = new java.util.ArrayList<>();
+    private List<WifiP2pDevice> lastPeers = new ArrayList<>();
 
     private TextView fileLabel;
     private TextView linkStatus;
     private TextView progressText;
-    private TextView log;
+    private LogPane logPane;
     private LinearProgressIndicator progress;
     private MaterialButton send;
     private MaterialButton packPush;
@@ -96,28 +88,30 @@ public final class WallpaperFragment extends BaseTabFragment {
             });
 
     @Override
-    public void onViewCreated(View root, Bundle savedInstanceState) {
-        super.onViewCreated(root, savedInstanceState);
-        BackGestureCompat.install(requireActivity());
-        EdgeToEdge.applyTop(root);
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_wallpaper);
+        BackGestureCompat.install(this);
+        EdgeToEdge.setup(this, findViewById(R.id.wallpaper_root));
 
-        fileLabel = root.findViewById(R.id.wallpaper_file);
-        linkStatus = root.findViewById(R.id.wp_link_status);
-        progressText = root.findViewById(R.id.wallpaper_progress_text);
-        progress = root.findViewById(R.id.wallpaper_progress);
-        log = root.findViewById(R.id.wallpaper_log);
-        send = root.findViewById(R.id.wallpaper_send);
-        packPush = root.findViewById(R.id.wallpaper_pack_push);
-        btnP2pScan = root.findViewById(R.id.wp_p2p_scan);
-        btnP2pDisconnect = root.findViewById(R.id.wp_p2p_disconnect);
-        peerList = root.findViewById(R.id.wp_peer_list);
-        pvSmall = root.findViewById(R.id.wallpaper_preview_small);
-        pvBig = root.findViewById(R.id.wallpaper_preview_big);
+        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
 
-        root.findViewById(R.id.wallpaper_clear_log).setOnClickListener(v -> log.setText(""));
+        fileLabel = findViewById(R.id.wallpaper_file);
+        linkStatus = findViewById(R.id.wp_link_status);
+        progressText = findViewById(R.id.wallpaper_progress_text);
+        progress = findViewById(R.id.wallpaper_progress);
+        logPane = LogPane.attach(findViewById(R.id.wallpaper_root), R.id.wallpaper_log, 600, null);
+        send = findViewById(R.id.wallpaper_send);
+        packPush = findViewById(R.id.wallpaper_pack_push);
+        btnP2pScan = findViewById(R.id.wp_p2p_scan);
+        btnP2pDisconnect = findViewById(R.id.wp_p2p_disconnect);
+        peerList = findViewById(R.id.wp_peer_list);
+        pvSmall = findViewById(R.id.wallpaper_preview_small);
+        pvBig = findViewById(R.id.wallpaper_preview_big);
 
-        // ① 连接（权限预检与 OTA 页同一套 P2pAccess）
-        p2pAccess = new P2pAccess(requireActivity(), message -> {
+        findViewById(R.id.wallpaper_clear_log).setOnClickListener(v -> logPane.clear());
+
+        p2pAccess = new P2pAccess(this, message -> {
             linkStatus.setText(message);
             append(message);
         });
@@ -144,47 +138,51 @@ public final class WallpaperFragment extends BaseTabFragment {
             if (lastPeers != null) showPeers(lastPeers);
             updateP2pButtons();
         });
-        root.findViewById(R.id.wp_probe).setOnClickListener(v -> probeLink());
-        root.findViewById(R.id.wp_open_wifi).setOnClickListener(
-                v -> CarNet.openSystemWifiSettings(requireActivity()));
+        findViewById(R.id.wp_probe).setOnClickListener(v -> probeLink());
+        findViewById(R.id.wp_open_wifi).setOnClickListener(
+                v -> CarNet.openSystemWifiSettings(this));
 
-        // ② 裁切
-        root.findViewById(R.id.wallpaper_crop_big).setOnClickListener(v -> {
+        findViewById(R.id.wallpaper_crop_big).setOnClickListener(v -> {
             cropBigNext = true;
             pickImage.launch("image/*");
         });
-        root.findViewById(R.id.wallpaper_crop_small).setOnClickListener(v -> {
+        findViewById(R.id.wallpaper_crop_small).setOnClickListener(v -> {
             cropBigNext = false;
             pickImage.launch("image/*");
         });
         packPush.setOnClickListener(v -> packAndPush());
 
-        // ③ ZIP
-        root.findViewById(R.id.wallpaper_pick).setOnClickListener(v -> pickZip.launch("application/zip"));
+        findViewById(R.id.wallpaper_pick).setOnClickListener(v -> pickZip.launch("application/zip"));
         send.setEnabled(false);
         send.setOnClickListener(v -> pushStaged());
 
-        append("① Wi-Fi Direct 扫描连接仪表（跨车辆通用），或用系统 WLAN 直连\n"
-                + "② 「选大图 / 选小图」裁切（定尺 1024×600 与 307×460）\n"
-                + "③ 「打包并推送」—— 只裁了哪张就只推哪张\n"
-                + "★ 车机 10950 是单客户端，官方 App 占用时连不上\n"
-                + "结果以仪表屏幕为准（静默 ≠ 失败）");
+        append("① Wi-Fi Direct 扫描连接仪表（跨车辆通用），或用系统 WLAN 直连");
+        append("② 「选大图 / 选小图」裁切（定尺 1024×600 与 307×460）");
+        append("③ 「打包并推送」—— 只裁了哪张就只推哪张");
+        append("★ 车机 10950 是单客户端，官方 App 占用时连不上");
+        append("结果以仪表屏幕为准（静默 ≠ 失败）");
         refreshState();
         updateP2pButtons();
+        handleAuto(getIntent());
     }
 
     @Override
-    public void onExternalIntent(Intent intent) {
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
         handleAuto(intent);
     }
 
     @Override
-    public void onPageShown() {
+    protected void onResume() {
+        super.onResume();
         if (p2pAccess != null) p2pAccess.onResume();
+        ensureP2p();
+        if (p2p != null) p2p.refreshGroup();
     }
 
     @Override
-    public void onDestroy() {
+    protected void onDestroy() {
         if (p2p != null) {
             p2p.close();
             p2p = null;
@@ -197,9 +195,14 @@ public final class WallpaperFragment extends BaseTabFragment {
 
     private void p2pScan() {
         if (p2pAccess == null) return;
-        p2pAccess.run(() -> {
-            if (p2p == null) {
-                p2p = new CarP2p(requireContext(), main, new CarP2p.Listener() {
+        p2pAccess.run(this::scanNow);
+    }
+
+    /** 进入页面即建立监听，与其他页面共享系统 P2P 组状态。 */
+    private void ensureP2p() {
+        if (p2p == null) {
+            try {
+                p2p = new CarP2p(this, main, new CarP2p.Listener() {
                     @Override
                     public void onLine(String line) {
                         append(line);
@@ -224,28 +227,34 @@ public final class WallpaperFragment extends BaseTabFragment {
                             linkStatus.setText("P2P 已断开，可重新扫描连接");
                             return;
                         }
-                        linkStatus.setText("P2P 已连接\n组主：" + go
-                                + "\n车机地址：" + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
-                        append("P2P 已连接，组主 " + go + "；车机地址探测："
-                                + CarNet.resolveCarHost(WallpaperSocketPusher.PORT));
+                        linkStatus.setText("P2P 已连接 · 组主 " + go);
+                        append("P2P 已连接，组主 " + go);
+                        new Thread(() -> {
+                            String host = CarNet.resolveCarHost(WallpaperSocketPusher.PORT);
+                            main.post(() -> {
+                                linkStatus.setText("P2P 已连接\n组主：" + go + "\n车机地址：" + host);
+                                append("车机地址探测：" + host);
+                            });
+                        }, "wp-go-probe").start();
                     }
                 });
+            } catch (Throwable t) {
+                append("P2P 初始化失败：" + t.getMessage());
             }
-            linkStatus.setText("扫描中，等待仪表发现结果…");
-            append("=== Wi-Fi Direct 扫描车机设备 ===");
-            updateP2pButtons();
-            p2p.scan();
-        });
+        }
     }
 
-    /**
-     * 渲染设备列表 —— 与 OTA 页「连接仪表」同一套设计：
-     * 复用 {@code view_peer_row}（设备名 / MAC / 状态 三行 + 右侧按钮），<b>整行可点</b>；
-     * 仪表设备标「仪表设备 · 优先连接」并自动预选；状态同步写到 {@link #linkStatus}，
-     * 不再是「只有几个裸按钮 + 扫不到时毫无反馈」。
-     */
+    private void scanNow() {
+        ensureP2p();
+        if (p2p == null) return;
+        linkStatus.setText("扫描中，等待仪表发现结果…");
+        append("=== Wi-Fi Direct 扫描车机设备 ===");
+        updateP2pButtons();
+        p2p.scan();
+    }
+
     private void showPeers(List<WifiP2pDevice> peers) {
-        lastPeers = peers == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(peers);
+        lastPeers = peers == null ? new ArrayList<>() : new ArrayList<>(peers);
         peerList.removeAllViews();
         if (peers == null || peers.isEmpty()) {
             linkStatus.setText(p2p != null && p2p.isConnecting()
@@ -316,7 +325,7 @@ public final class WallpaperFragment extends BaseTabFragment {
                 if (p2p != null && p2pAccess != null) {
                     p2pAccess.run(() -> p2p.connect(d));
                 }
-                main.postDelayed(WallpaperFragment.this::updateP2pButtons, 300);
+                main.postDelayed(WallpaperActivity.this::updateP2pButtons, 300);
             };
             row.setOnClickListener(act);
             btn.setOnClickListener(act);
@@ -327,49 +336,44 @@ public final class WallpaperFragment extends BaseTabFragment {
         updateP2pButtons();
     }
 
-    /** 与 OTA 页一致：「扫描仪表 / 停止扫描」+ 固定「停止连接」，设备行连接后变「断开」。 */
     private void updateP2pButtons() {
         if (btnP2pScan == null || btnP2pDisconnect == null) return;
         boolean scanning = p2p != null && p2p.isScanning();
         boolean connecting = p2p != null && p2p.isConnecting();
         btnP2pScan.setText(scanning ? "停止扫描" : "扫描仪表");
-        btnP2pScan.setIconResource(scanning
-                ? android.R.drawable.ic_menu_close_clear_cancel : android.R.drawable.ic_menu_search);
+        btnP2pScan.setIconResource(scanning ? R.drawable.ic_clear : R.drawable.ic_search);
         btnP2pDisconnect.setText("停止连接");
         btnP2pDisconnect.setEnabled(p2pConnected || connecting || scanning);
     }
 
     private void probeLink() {
-        String host = CarNet.resolveCarHost(WallpaperSocketPusher.PORT);
-        OtaSocketPusher.setResolvedCarHost(host);
-        append("探测 " + host + ":" + WallpaperSocketPusher.PORT + " …");
-        linkStatus.setText("探测中… " + host);
+        append("探测车机:" + WallpaperSocketPusher.PORT + " …");
+        linkStatus.setText("探测中…");
         new Thread(() -> {
+            String host = CarNet.resolveCarHost(WallpaperSocketPusher.PORT);
+            OtaSocketPusher.setResolvedCarHost(host);
             boolean ok = CarNet.portOpen(host, WallpaperSocketPusher.PORT, 2000, null);
-            main.post(() -> {
-                linkStatus.setText(ok
-                        ? "✔ " + host + ":" + WallpaperSocketPusher.PORT + " 已监听，可推送"
-                        : "✖ " + host + ":" + WallpaperSocketPusher.PORT
-                        + " 未监听（官方 App 占用？或未连接仪表）");
-            });
+            main.post(() -> linkStatus.setText(ok
+                    ? "✔ " + host + ":" + WallpaperSocketPusher.PORT + " 已监听，可推送"
+                    : "✖ " + host + ":" + WallpaperSocketPusher.PORT
+                    + " 未监听（官方 App 占用？或未连接仪表）"));
         }, "wp-probe").start();
     }
 
-    // ==================== ② 裁切（uCrop 官方用法） ====================
+    // ==================== ② 裁切（uCrop） ====================
 
     private void startCrop() {
         try {
             int w = cropBigNext ? WallpaperSocketPusher.BIG_W : WallpaperSocketPusher.SMALL_W;
             int h = cropBigNext ? WallpaperSocketPusher.BIG_H : WallpaperSocketPusher.SMALL_H;
-            File dst = File.createTempFile(cropBigNext ? "wp2_" : "wp1_", ".png",
-                    requireContext().getCacheDir());
+            File dst = File.createTempFile(cropBigNext ? "wp2_" : "wp1_", ".png", getCacheDir());
             try (FileOutputStream fos = new FileOutputStream(dst)) {
                 fos.flush();
             }
             UCrop.of(pendingSrc, Uri.fromFile(dst))
                     .withAspectRatio((float) w / h, 1f)
                     .withMaxResultSize(w, h)
-                    .start(requireActivity(), cropLauncher);
+                    .start(this, cropLauncher);
             linkStatus.setText("裁切中（" + w + "×" + h + "）…");
         } catch (Exception e) {
             linkStatus.setText("启动裁切失败：" + e);
@@ -383,7 +387,7 @@ public final class WallpaperFragment extends BaseTabFragment {
             append("裁切失败：" + (err == null ? "未知错误" : err.getMessage()));
             return;
         }
-        if (result.getResultCode() != android.app.Activity.RESULT_OK) {
+        if (result.getResultCode() != RESULT_OK) {
             append("已取消裁切");
             return;
         }
@@ -412,9 +416,7 @@ public final class WallpaperFragment extends BaseTabFragment {
         boolean hasSmall = croppedSmall != null;
         boolean hasBig = croppedBig != null;
         packPush.setEnabled(hasSmall || hasBig);
-        if (!hasSmall && !hasBig) {
-            return;   // 保留连接状态文案
-        }
+        if (!hasSmall && !hasBig) return;
         if (hasSmall && hasBig) {
             linkStatus.setText("小图 + 大图 就绪，可打包推送");
         } else if (hasSmall) {
@@ -429,7 +431,7 @@ public final class WallpaperFragment extends BaseTabFragment {
     private void packAndPush() {
         new Thread(() -> {
             try {
-                File out = new File(requireContext().getCacheDir(), "wallpaper.zip");
+                File out = new File(getCacheDir(), "wallpaper.zip");
                 WallpaperSocketPusher.pack(croppedSmall, croppedBig, out);
                 main.post(() -> {
                     staged = out;
@@ -446,7 +448,7 @@ public final class WallpaperFragment extends BaseTabFragment {
     private void stageZip(Uri uri) {
         new Thread(() -> {
             try {
-                File f = OtaSocketPusher.copyFromUri(requireContext(), uri);
+                File f = OtaSocketPusher.copyFromUri(this, uri);
                 String desc = WallpaperSocketPusher.describe(f);
                 main.post(() -> {
                     staged = f;
@@ -471,53 +473,49 @@ public final class WallpaperFragment extends BaseTabFragment {
             append(err);
             return;
         }
-        String host = CarNet.resolveCarHost(WallpaperSocketPusher.PORT);
-        OtaSocketPusher.setResolvedCarHost(host);
-        String num = WallpaperSocketPusher.describe(zip).contains("2.png") ? "2" : "1";
         send.setEnabled(false);
         packPush.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         progress.setProgress(0);
         progressText.setText("推送中 0%");
-        log.setText("");
-        append("推送 " + zip.getName() + " → " + host + ":" + WallpaperSocketPusher.PORT
-                + "（wallpaperNum=" + num + "）");
-        WallpaperSocketPusher.push(zip, num, WallpaperSocketPusher.DEFAULT_DISPLAY_SET, false,
-                new WallpaperSocketPusher.Callback() {
-                    @Override
-                    public void onLog(String line) {
-                        append(line);
-                    }
+        logPane.clear();
+        new Thread(() -> {
+            String host = CarNet.resolveCarHost(WallpaperSocketPusher.PORT);
+            OtaSocketPusher.setResolvedCarHost(host);
+            String num = WallpaperSocketPusher.describe(zip).contains("2.png") ? "2" : "1";
+            append("推送 " + zip.getName() + " → " + host + ":" + WallpaperSocketPusher.PORT
+                    + "（wallpaperNum=" + num + "）");
+            WallpaperSocketPusher.push(zip, num, WallpaperSocketPusher.DEFAULT_DISPLAY_SET, false,
+                    new WallpaperSocketPusher.Callback() {
+                        @Override
+                        public void onLog(String line) {
+                            append(line);
+                        }
 
-                    @Override
-                    public void onProgress(int percent) {
-                        main.post(() -> {
-                            progress.setProgress(Math.max(0, Math.min(100, percent)));
-                            progressText.setText("推送中 " + percent + "%");
-                        });
-                    }
+                        @Override
+                        public void onProgress(int percent) {
+                            main.post(() -> {
+                                progress.setProgress(Math.max(0, Math.min(100, percent)));
+                                progressText.setText("推送中 " + percent + "%");
+                            });
+                        }
 
-                    @Override
-                    public void onDone(boolean ok, String message) {
-                        main.post(() -> {
-                            progress.setProgress(100);
-                            progressText.setText(ok ? "✔ 100%" : "✖ 已中断");
-                            send.setEnabled(true);
-                            packPush.setEnabled(croppedSmall != null || croppedBig != null);
-                            append((ok ? "[完成] " : "[失败] ") + message);
-                        });
-                    }
-                });
+                        @Override
+                        public void onDone(boolean ok, String message) {
+                            main.post(() -> {
+                                progress.setProgress(100);
+                                progressText.setText(ok ? "✔ 100%" : "✖ 已中断");
+                                send.setEnabled(true);
+                                packPush.setEnabled(croppedSmall != null || croppedBig != null);
+                                append((ok ? "[完成] " : "[失败] ") + message);
+                            });
+                        }
+                    });
+        }, "wp-push").start();
     }
 
     private void append(String line) {
-        main.post(() -> {
-            log.append(line + "\n");
-            int n = log.getLineCount();
-            if (n > 400) {
-                log.setText("");
-            }
-        });
+        logPane.append(line);
     }
 
     // ==================== 远程驱动（无头实测） ====================
@@ -529,13 +527,11 @@ public final class WallpaperFragment extends BaseTabFragment {
         String path = intent.getStringExtra("file");
         final String num = intent.getStringExtra("num");
         final boolean dry = intent.getBooleanExtra("dry", false);
-        if (path == null) {
-            return;
-        }
+        if (path == null) return;
         new Thread(() -> {
             File f = new File(path);
             if (!f.isFile()) {
-                main.post(() -> append("文件不存在：" + path));
+                append("文件不存在：" + path);
                 return;
             }
             main.post(() -> {
@@ -555,6 +551,7 @@ public final class WallpaperFragment extends BaseTabFragment {
                         @Override
                         public void onProgress(int percent) {
                             main.post(() -> {
+                                progress.setVisibility(View.VISIBLE);
                                 progress.setProgress(percent);
                                 progressText.setText("推送中 " + percent + "%");
                             });
@@ -562,7 +559,7 @@ public final class WallpaperFragment extends BaseTabFragment {
 
                         @Override
                         public void onDone(boolean ok, String message) {
-                            main.post(() -> append((ok ? "[完成] " : "[失败] ") + message));
+                            append((ok ? "[完成] " : "[失败] ") + message);
                         }
                     });
         }, "wp-auto").start();

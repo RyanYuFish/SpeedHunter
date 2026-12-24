@@ -10,7 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.RadioGroup;
+import com.google.android.material.chip.ChipGroup;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -81,7 +81,7 @@ public final class OtaFragment extends BaseTabFragment
     private List<WifiP2pDevice> lastPeers = new java.util.ArrayList<>();
     /** 已建组仪表 MAC —— 只有这一行显示「断开」。 */
     private volatile String connectedPeerMac;
-    private RadioGroup rgHost;
+    private ChipGroup cgHost;
     private View boxP2p, boxManual;
     private LinearLayout boxPeers, boxCarInfo;
     private com.google.android.material.tabs.TabLayout tabLink;
@@ -136,7 +136,7 @@ public final class OtaFragment extends BaseTabFragment
         btnP2pToolLog = root.findViewById(R.id.btn_p2ptool_log);
         btnP2pScan = root.findViewById(R.id.btn_p2p_scan);
         btnP2pDisconnect = root.findViewById(R.id.btn_p2p_disconnect);
-        rgHost = root.findViewById(R.id.rg_host);
+        cgHost = root.findViewById(R.id.cg_host);
         boxP2p = root.findViewById(R.id.box_p2p);
         boxManual = root.findViewById(R.id.box_manual);
         boxPeers = root.findViewById(R.id.box_peers);
@@ -163,8 +163,8 @@ public final class OtaFragment extends BaseTabFragment
         btnSha256.setOnClickListener(v -> calcSha256());
 
         // ② 连接仪表
-        if (rgHost != null) {
-            rgHost.setOnCheckedChangeListener((g, id) -> {
+        if (cgHost != null) {
+            cgHost.setOnCheckedStateChangeListener((g, ids) -> {
                 append("车机地址 → " + carHost());
                 renderCarInfo();
             });
@@ -758,7 +758,7 @@ public final class OtaFragment extends BaseTabFragment
         boolean formed = p2pConnected || connecting;
         btnP2pScan.setText(scanning ? "停止扫描" : "扫描仪表");
         btnP2pScan.setIconResource(scanning
-                ? android.R.drawable.ic_menu_close_clear_cancel : android.R.drawable.ic_menu_search);
+                ? R.drawable.ic_clear : R.drawable.ic_search);
         btnP2pDisconnect.setText("停止连接");
         btnP2pDisconnect.setEnabled(formed || scanning);
     }
@@ -1136,7 +1136,7 @@ public final class OtaFragment extends BaseTabFragment
         if (p2pConnected && p2pGroupOwner != null && !p2pGroupOwner.isEmpty()) {
             return p2pGroupOwner;
         }
-        if (rgHost != null && rgHost.getCheckedRadioButtonId() == R.id.rb_host_49) {
+        if (cgHost != null && cgHost.getCheckedChipId() == R.id.rb_host_49) {
             return "192.168.49.1";
         }
         return "192.168.0.1";

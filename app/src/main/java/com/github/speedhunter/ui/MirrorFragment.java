@@ -252,6 +252,10 @@ public final class MirrorFragment extends BaseTabFragment {
     public void onPageShown() {
         if (access != null) access.onResume();
         updateSettingsSummary();
+        if (carP2p == null) initCarP2p();
+        if (carP2p != null) {
+            try { carP2p.refreshGroup(); } catch (Throwable ignored) { }
+        }
     }
 
     @Override

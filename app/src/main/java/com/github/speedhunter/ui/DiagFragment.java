@@ -15,8 +15,14 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.TextInputEditText;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -94,6 +100,8 @@ public final class DiagFragment extends BaseTabFragment {
     private static final String PREF_SVC_UUID = "svc_uuid";
     private static final String PREF_WR_UUID = "wr_uuid";
     private static final String PREF_ND_UUID = "nd_uuid";
+    private static final String PREF_KM = "target_km";
+    private static final String DEFAULT_VCI_MAC = "DC:0D:30:81:F1:E9";
     /** BLE 扫描运行时权限请求码(31+ SCAN / 30- 定位)。 */
     private static final int REQUEST_BT_SCAN = 402;
     /** 串口透传模块常见命名关键字(命中加 ★ 提示)。 */
@@ -107,14 +115,16 @@ public final class DiagFragment extends BaseTabFragment {
     private final java.util.LinkedHashMap<String, String> scanNames = new java.util.LinkedHashMap<>();
     private final DiagLogger logger = new DiagLogger();
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView logView;
+    private LogPane logPane;
     private TextView linkState;
-    private android.widget.ScrollView logScroll;
+    private TextView kindChip;
+    private TextView macLabel;
+    private com.google.android.material.card.MaterialCardView heroCard;
+    private TextView resultBrief;
+    private android.widget.ImageView resultArrow;
     /** 诊断结果区(读版本/读 DTC/写里程读数,对齐官方 zscan 诊断界面结果展示)。 */
     private TextView resultView;
     private android.widget.ScrollView resultScroll;
-    /** 用户是否处于日志底部(true 时新日志自动滚到底;用户上翻则暂停,回底自动恢复)。 */
-    private volatile boolean logAtBottom = true;
     private final Object responseLock = new Object();
     private final List<VciLink.DataFrame> pendingResponses = new ArrayList<>();
     /** 累计入队总数(单调递增);mark/scanFrom 一律存此虚拟游标,环形 remove(0) 裁剪不再使游标漂移(5.2.10 修复)。 */
@@ -142,72 +152,50 @@ public final class DiagFragment extends BaseTabFragment {
         final String[] full = {DiagSelfTest.run()};
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("结果：(\\d+) 通过 / (\\d+) 失败").matcher(full[0]);
         brief.setText(m.find() && m.group(2).equals("0")
-                ? "▸ 协议自检 " + m.group(1) + "/" + m.group(1) + " 全部通过(点击展开)"
-                : "▸ 协议自检存在失败(点击展开)");
+                ? "协议自检 " + m.group(1) + "/" + m.group(1) + " 通过"
+                : "协议自检存在失败");
         brief.setOnClickListener(v -> report.setVisibility(report.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        report.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         report.setText(full[0]);
 
-        logView = root.findViewById(R.id.tv_diag_log);
+        logPane = LogPane.attach(root, R.id.rv_diag_log, 1200, "等待操作…");
         linkState = root.findViewById(R.id.tv_diag_link_state);
-        logScroll = root.findViewById(R.id.sv_diag_log);
-        // 日志窗口可手动上下滚动:① 禁止外层 NestedScrollView 拦截竖向手势;
-        // ② 用户上翻时暂停自动置底,滚回底部后自动恢复。
-        logScroll.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN
-                    || event.getAction() == android.view.MotionEvent.ACTION_MOVE) {
-                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
-            }
-            return false;
-        });
-        logScroll.setOnScrollChangeListener(
-                (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-                    android.view.ViewGroup group = (android.view.ViewGroup) v;
-                    android.view.View child = group.getChildAt(0);
-                    logAtBottom = child == null
-                            || scrollY + v.getHeight() >= child.getHeight() - v.getPaddingBottom() - 8;
-                });
+        kindChip = root.findViewById(R.id.tv_diag_kind_chip);
+        macLabel = root.findViewById(R.id.tv_diag_mac_label);
+        heroCard = root.findViewById(R.id.card_diag_hero);
+        resultBrief = root.findViewById(R.id.tv_diag_result_brief);
+        resultArrow = root.findViewById(R.id.iv_diag_result_arrow);
         resultView = root.findViewById(R.id.tv_diag_result);
         resultScroll = root.findViewById(R.id.sv_diag_result);
-        resultScroll.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN
-                    || event.getAction() == android.view.MotionEvent.ACTION_MOVE) {
-                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
-            }
-            return false;
+        root.findViewById(R.id.row_diag_result_toggle).setOnClickListener(v -> {
+            boolean show = resultScroll.getVisibility() != View.VISIBLE;
+            resultScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+            resultArrow.setImageResource(show ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
         });
-        root.findViewById(R.id.btn_diag_result_clear).setOnClickListener(v ->
-                resultView.setText("暂无结果(读版本/读 DTC/写里程后显示)"));
+        root.findViewById(R.id.btn_diag_result_clear).setOnClickListener(v -> {
+            resultView.setText("暂无结果(读版本/读 DTC/写里程后显示)");
+            resultBrief.setText("诊断结果：暂无（点击展开/收起）");
+            resultScroll.setVisibility(View.GONE);
+            resultArrow.setImageResource(R.drawable.ic_expand_more);
+        });
         // 恢复上次选择的传输/地址/UUID 覆盖(2026-11-18 双传输)
         android.content.SharedPreferences sp = requireContext().getSharedPreferences(PREFS_DIAG, Context.MODE_PRIVATE);
         linkKind = sp.getString(PREF_KIND, KIND_VCI);
-        String savedMac = sp.getString(PREF_MAC, null);
-        if (savedMac != null && !savedMac.isEmpty()) {
-            EditText macInit = root.findViewById(R.id.et_diag_mac);
-            macInit.setText(savedMac);
-        }
         applyUuidOverridesFromPrefs(sp);
+        refreshHeroMeta();
         root.findViewById(R.id.btn_diag_connect).setOnClickListener(v -> connectVci());
         root.findViewById(R.id.btn_diag_pick).setOnClickListener(v -> showModulePicker());
         root.findViewById(R.id.btn_diag_disconnect).setOnClickListener(v -> closeLink());
-        root.findViewById(R.id.btn_diag_nfc_on).setOnClickListener(v -> runWithLink("学卡", this::nfcStudyOfficialFlow));
-        root.findViewById(R.id.btn_diag_nfc_del).setOnClickListener(v -> runWithLink("删卡", this::beginDeleteCard));
-        root.findViewById(R.id.btn_diag_version).setOnClickListener(v -> runWithLink("读版本", this::beginVersionRead));
-        root.findViewById(R.id.btn_diag_dtc_read).setOnClickListener(v -> runWithLink("读DTC", this::beginDtcRead));
-        root.findViewById(R.id.btn_diag_dtc_clear).setOnClickListener(v -> runWithLink("清DTC", this::beginDtcClear));
-        root.findViewById(R.id.btn_diag_ext).setOnClickListener(v -> runWithLink("扩展读取", this::beginExtendedRead));
-        root.findViewById(R.id.btn_diag_abs).setOnClickListener(v -> {
-            if (!requireVciForKeyOps("ABS 排气")) return;
-            runWithLink("ABS排气", this::beginAbsBleed);
-        });
-        root.findViewById(R.id.btn_diag_restore).setOnClickListener(v -> runWithLink("恢复主机", this::beginRestoreMaster));
-        root.findViewById(R.id.btn_diag_odo_eol).setOnClickListener(v -> runWithLink("写里程", () -> writeMileage()));
-        root.findViewById(R.id.btn_diag_can_version).setOnClickListener(v -> runWithLink("CAN读版本", this::beginAe7CanVersion));
-        root.findViewById(R.id.btn_diag_can_odo).setOnClickListener(v -> runWithLink("CAN写里程", this::beginAe7CanMileage));
+        root.findViewById(R.id.card_diag_rs485).setOnClickListener(v -> showRs485Drawer());
+        root.findViewById(R.id.card_diag_can).setOnClickListener(v -> showCanDrawer());
         root.findViewById(R.id.btn_diag_share).setOnClickListener(v -> shareLog());
         root.findViewById(R.id.btn_diag_export).setOnClickListener(v -> exportLog());
         root.findViewById(R.id.btn_diag_clear).setOnClickListener(v -> {
             logger.clearUi();
-            logView.setText("等待操作…");
+            if (logPane != null) {
+                logPane.clear();
+                logPane.append("等待操作…");
+            }
         });
         root.findViewById(R.id.btn_diag_copy).setOnClickListener(v -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager)
@@ -216,6 +204,104 @@ public final class DiagFragment extends BaseTabFragment {
             toast("日志已复制到剪贴板");
         });
         setState("未连接");
+    }
+
+    private String savedMac() {
+        String m = requireContext().getSharedPreferences(PREFS_DIAG, Context.MODE_PRIVATE)
+                .getString(PREF_MAC, DEFAULT_VCI_MAC);
+        return (m == null || m.trim().isEmpty()) ? DEFAULT_VCI_MAC : m.trim().toUpperCase();
+    }
+
+    private String savedKm() {
+        String k = requireContext().getSharedPreferences(PREFS_DIAG, Context.MODE_PRIVATE)
+                .getString(PREF_KM, "");
+        return k == null ? "" : k.trim();
+    }
+
+    private void saveKm(String km) {
+        requireContext().getSharedPreferences(PREFS_DIAG, Context.MODE_PRIVATE)
+                .edit().putString(PREF_KM, km == null ? "" : km.trim()).apply();
+    }
+
+    private void refreshHeroMeta() {
+        if (!isAdded()) return;
+        if (kindChip != null) {
+            kindChip.setText(KIND_BLE.equals(linkKind) ? "BLE 透传" : "VCI SPP");
+        }
+        if (macLabel != null) {
+            macLabel.setText(savedMac());
+        }
+    }
+
+    private void showRs485Drawer() {
+        BottomSheetDialog sheet = new BottomSheetDialog(requireContext());
+        View v = getLayoutInflater().inflate(R.layout.sheet_diag_rs485, null);
+        TextInputEditText kmEdit = v.findViewById(R.id.et_sheet_rs485_km);
+        kmEdit.setText(savedKm());
+        View absBadge = v.findViewById(R.id.badge_abs_vci);
+        absBadge.setVisibility(KIND_BLE.equals(linkKind) ? View.VISIBLE : View.GONE);
+
+        v.findViewById(R.id.btn_diag_version).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("读版本", this::beginVersionRead);
+        });
+        v.findViewById(R.id.btn_diag_dtc_read).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("读DTC", this::beginDtcRead);
+        });
+        v.findViewById(R.id.btn_diag_dtc_clear).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("清DTC", this::beginDtcClear);
+        });
+        v.findViewById(R.id.btn_diag_ext).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("扩展读取", this::beginExtendedRead);
+        });
+        v.findViewById(R.id.btn_diag_nfc_on).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("学卡", this::nfcStudyOfficialFlow);
+        });
+        v.findViewById(R.id.btn_diag_nfc_del).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("删卡", this::beginDeleteCard);
+        });
+        v.findViewById(R.id.btn_diag_odo_eol).setOnClickListener(btn -> {
+            String km = kmEdit.getText() == null ? "" : kmEdit.getText().toString().trim();
+            saveKm(km);
+            sheet.dismiss();
+            runWithLink("写里程", () -> writeMileage());
+        });
+        v.findViewById(R.id.btn_diag_abs).setOnClickListener(btn -> {
+            sheet.dismiss();
+            if (!requireVciForKeyOps("ABS 排气")) return;
+            runWithLink("ABS排气", this::beginAbsBleed);
+        });
+        v.findViewById(R.id.btn_diag_restore).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("恢复主机", this::beginRestoreMaster);
+        });
+        sheet.setContentView(v);
+        sheet.show();
+    }
+
+    private void showCanDrawer() {
+        BottomSheetDialog sheet = new BottomSheetDialog(requireContext());
+        View v = getLayoutInflater().inflate(R.layout.sheet_diag_can, null);
+        TextInputEditText kmEdit = v.findViewById(R.id.et_sheet_can_km);
+        kmEdit.setText(savedKm());
+
+        v.findViewById(R.id.btn_diag_can_version).setOnClickListener(btn -> {
+            sheet.dismiss();
+            runWithLink("CAN读版本", this::beginAe7CanVersion);
+        });
+        v.findViewById(R.id.btn_diag_can_odo).setOnClickListener(btn -> {
+            String km = kmEdit.getText() == null ? "" : kmEdit.getText().toString().trim();
+            saveKm(km);
+            sheet.dismiss();
+            runWithLink("CAN写里程", this::beginAe7CanMileage);
+        });
+        sheet.setContentView(v);
+        sheet.show();
     }
 
     private static final int REQUEST_BLUETOOTH_CONNECT = 401;
@@ -254,8 +340,7 @@ public final class DiagFragment extends BaseTabFragment {
 
     private void connectWithDialog(String opName, Runnable onReady) {
         if (!btReady()) return;
-        EditText macEdit = requireView().findViewById(R.id.et_diag_mac);
-        String mac = macEdit.getText().toString().trim().toUpperCase();
+        String mac = savedMac();
         if (!mac.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) { toast("MAC 格式不对"); return; }
         final boolean ble = KIND_BLE.equals(linkKind);
         if (connecting) { toast(ble ? "正在连接 BLE 模块,请稍候" : "正在连接 VCI,请稍候"); return; }
@@ -275,7 +360,7 @@ public final class DiagFragment extends BaseTabFragment {
                 .setNegativeButton("取消", (d, w) -> abortConnect())
                 .show();
         connecting = true;
-        if (logView != null) logView.setText(""); // 5.2.10:界面日志同样只保留本次会话
+        if (logPane != null) logPane.clear(); // 5.2.10:界面日志同样只保留本次会话
         logger.startSession("SpeedHunter diag | " + (ble ? "BLE " : "VCI ") + mac + (opName != null ? " | auto:" + opName : ""));
         setState("连接中 " + mac);
         new Thread(() -> {
@@ -442,86 +527,103 @@ public final class DiagFragment extends BaseTabFragment {
         BleRs485Link.overrideNotify = expandUuid(sp.getString(PREF_ND_UUID, null));
     }
 
-    /** 蓝牙模块选择器:传输切换 + 设备列表(SPP 已配对 / BLE 扫描) + 高级 UUID 覆盖。 */
+    /** 蓝牙模块选择器（Material 3 BottomSheetDialog）:传输切换 + MAC + 设备列表 + 可折叠 UUID 覆盖。 */
     private void showModulePicker() {
         final Context ctx = requireContext();
         final android.content.SharedPreferences sp = ctx.getSharedPreferences(PREFS_DIAG, Context.MODE_PRIVATE);
         final String[] kind = {sp.getString(PREF_KIND, KIND_VCI)};
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        final BottomSheetDialog sheet = new BottomSheetDialog(ctx);
+        View v = getLayoutInflater().inflate(R.layout.sheet_diag_module_picker, null);
 
-        android.widget.LinearLayout box = new android.widget.LinearLayout(ctx);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
-        box.setPadding(pad, pad / 2, pad, 0);
-
-        // 传输切换
-        com.google.android.material.button.MaterialButtonToggleGroup tg =
-                new com.google.android.material.button.MaterialButtonToggleGroup(ctx);
-        tg.setSingleSelection(true);
-        tg.setSelectionRequired(true);
-        final com.google.android.material.button.MaterialButton btnVci =
-                new com.google.android.material.button.MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        btnVci.setText("官方 VCI(SPP)");
-        final com.google.android.material.button.MaterialButton btnBle =
-                new com.google.android.material.button.MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        btnBle.setText("BLE 透传(TD5322A 等)");
-        tg.addView(btnVci);
-        tg.addView(btnBle);
-        (KIND_BLE.equals(kind[0]) ? btnBle : btnVci).setChecked(true);
-        box.addView(tg);
-
-        final TextView status = new TextView(ctx);
-        status.setPadding(0, pad / 2, 0, pad / 2);
-        box.addView(status);
-
-        final android.widget.ListView list = new android.widget.ListView(ctx);
-        final java.util.List<android.bluetooth.BluetoothDevice> devices = new ArrayList<>();
-        final android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(ctx, android.R.layout.simple_list_item_1);
-        list.setAdapter(adapter);
-        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (240 * getResources().getDisplayMetrics().density));
-        list.setLayoutParams(lp);
-        box.addView(list);
-
-        final com.google.android.material.button.MaterialButton action =
-                new com.google.android.material.button.MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        box.addView(action);
-
-        // 高级 UUID 覆盖(BLE;留空=自动 profile/自动发现)
-        final TextView advLabel = new TextView(ctx);
-        advLabel.setPadding(0, pad / 2, 0, 0);
-        advLabel.setText("高级:自定义 service / write / notify UUID(留空自动识别)");
-        box.addView(advLabel);
-        android.widget.LinearLayout row1 = new android.widget.LinearLayout(ctx);
-        row1.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        final EditText svcEdit = new EditText(ctx);
-        svcEdit.setHint("service(如 FFE0)");
+        com.google.android.material.button.MaterialButtonToggleGroup tg = v.findViewById(R.id.tg_sheet_kind);
+        TextInputEditText macEdit = v.findViewById(R.id.et_sheet_mac);
+        macEdit.setText(savedMac());
+        final TextView status = v.findViewById(R.id.tv_sheet_status);
+        final RecyclerView list = v.findViewById(R.id.rv_sheet_devices);
+        final com.google.android.material.button.MaterialButton action = v.findViewById(R.id.btn_sheet_action);
+        final View advToggle = v.findViewById(R.id.row_sheet_adv_toggle);
+        final View advBox = v.findViewById(R.id.box_sheet_adv);
+        final android.widget.ImageView advArrow = v.findViewById(R.id.iv_sheet_adv_arrow);
+        final TextInputEditText svcEdit = v.findViewById(R.id.et_sheet_svc);
+        final TextInputEditText wrEdit = v.findViewById(R.id.et_sheet_wr);
+        final TextInputEditText ndEdit = v.findViewById(R.id.et_sheet_nd);
         svcEdit.setText(sp.getString(PREF_SVC_UUID, ""));
-        svcEdit.setSingleLine();
-        svcEdit.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final EditText wrEdit = new EditText(ctx);
-        wrEdit.setHint("write(如 FFE1)");
         wrEdit.setText(sp.getString(PREF_WR_UUID, ""));
-        wrEdit.setSingleLine();
-        wrEdit.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row1.addView(svcEdit); row1.addView(wrEdit);
-        box.addView(row1);
-        final EditText ndEdit = new EditText(ctx);
-        ndEdit.setHint("notify(如 FFE1,可与 write 相同)");
         ndEdit.setText(sp.getString(PREF_ND_UUID, ""));
-        ndEdit.setSingleLine();
-        box.addView(ndEdit);
 
-        // 状态刷新 + 列表加载
+        final java.util.List<android.bluetooth.BluetoothDevice> devices = new ArrayList<>();
+        final java.util.List<String> labels = new ArrayList<>();
+        final RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(android.view.ViewGroup parent, int viewType) {
+                TextView tv = new TextView(parent.getContext());
+                int padH = (int) (12 * parent.getResources().getDisplayMetrics().density);
+                int padV = (int) (10 * parent.getResources().getDisplayMetrics().density);
+                tv.setPadding(padH, padV, padH, padV);
+                tv.setLayoutParams(new RecyclerView.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+                tv.setBackgroundResource(android.R.drawable.list_selector_background);
+                tv.setTextColor(MaterialColors.getColor(tv, com.google.android.material.R.attr.colorOnSurface));
+                tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+                tv.setTextSize(12.5f);
+                return new RecyclerView.ViewHolder(tv) { };
+            }
+
+            @Override
+            public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+                ((TextView) holder.itemView).setText(labels.get(position));
+                holder.itemView.setOnClickListener(item -> {
+                    int pos = holder.getAdapterPosition();
+                    if (pos < 0 || pos >= devices.size()) return;
+                    android.bluetooth.BluetoothDevice d = devices.get(pos);
+                    String mac = d.getAddress();
+                    String name = KIND_BLE.equals(kind[0]) ? scanNames.getOrDefault(mac, safeName(d)) : safeName(d);
+                    sp.edit().putString(PREF_KIND, kind[0]).putString(PREF_MAC, mac).putString(PREF_NAME, name).apply();
+                    linkKind = kind[0];
+                    applyUuidOverrides(svcEdit, wrEdit, ndEdit, sp);
+                    refreshHeroMeta();
+                    stopBleScan(null, 0);
+                    toast("已选择 " + (name.isEmpty() ? mac : name) + "(" + (KIND_BLE.equals(kind[0]) ? "BLE 透传" : "官方 VCI") + ")");
+                    sheet.dismiss();
+                });
+            }
+
+            @Override public int getItemCount() { return labels.size(); }
+        };
+        list.setLayoutManager(new LinearLayoutManager(ctx));
+        list.setAdapter(adapter);
+
+        advToggle.setOnClickListener(btn -> {
+            boolean show = advBox.getVisibility() != View.VISIBLE;
+            advBox.setVisibility(show ? View.VISIBLE : View.GONE);
+            advArrow.setImageResource(show ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        });
+
+        v.findViewById(R.id.btn_sheet_save_mac).setOnClickListener(btn -> {
+            String raw = macEdit.getText() == null ? "" : macEdit.getText().toString().trim().toUpperCase();
+            if (!raw.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+                toast("MAC 格式不对（例 DC:0D:30:81:F1:E9）");
+                return;
+            }
+            sp.edit().putString(PREF_KIND, kind[0]).putString(PREF_MAC, raw).apply();
+            linkKind = kind[0];
+            applyUuidOverrides(svcEdit, wrEdit, ndEdit, sp);
+            refreshHeroMeta();
+            stopBleScan(null, 0);
+            toast("已保存地址 " + raw);
+            sheet.dismiss();
+        });
+
         final Runnable[] reload = new Runnable[1];
         reload[0] = () -> {
             boolean ble = KIND_BLE.equals(kind[0]);
-            adapter.clear();
+            labels.clear();
             devices.clear();
+            adapter.notifyDataSetChanged();
             action.setText(ble ? "扫描 BLE 设备(12 秒)" : "刷新已配对设备");
-            advLabel.setVisibility(ble ? View.VISIBLE : View.GONE);
-            svcEdit.setVisibility(ble ? View.VISIBLE : View.GONE);
-            wrEdit.setVisibility(ble ? View.VISIBLE : View.GONE);
-            ndEdit.setVisibility(ble ? View.VISIBLE : View.GONE);
+            advToggle.setVisibility(ble ? View.VISIBLE : View.GONE);
+            if (!ble) advBox.setVisibility(View.GONE);
             if (ble) {
                 status.setText("点「扫描」搜索附近的 BLE 透传模块;★=疑似串口透传模块");
             } else {
@@ -534,19 +636,21 @@ public final class DiagFragment extends BaseTabFragment {
                 java.util.Collections.sort(sorted, (a, b) -> safeName(a).compareToIgnoreCase(safeName(b)));
                 for (android.bluetooth.BluetoothDevice d : sorted) {
                     devices.add(d);
-                    adapter.add(safeName(d) + "\n" + d.getAddress());
+                    labels.add(safeName(d) + "\n" + d.getAddress());
                 }
+                adapter.notifyDataSetChanged();
             }
         };
+
+        tg.check(KIND_BLE.equals(kind[0]) ? R.id.btn_sheet_ble : R.id.btn_sheet_vci);
         tg.addOnButtonCheckedListener((group, id, checked) -> {
             if (!checked) return;
-            kind[0] = id == btnVci.getId() ? KIND_VCI : KIND_BLE;
+            kind[0] = id == R.id.btn_sheet_vci ? KIND_VCI : KIND_BLE;
             reload[0].run();
         });
         reload[0].run();
 
-        final android.app.Dialog[] dlg = new android.app.Dialog[1];
-        action.setOnClickListener(v -> {
+        action.setOnClickListener(btn -> {
             if (KIND_BLE.equals(kind[0])) {
                 if (!pickerPermsReady(true)) return;
                 BluetoothAdapter bt = btAdapter();
@@ -554,8 +658,9 @@ public final class DiagFragment extends BaseTabFragment {
                 if (bleScanner == null) { toast("BLE 扫描不可用(蓝牙未开启?)"); return; }
                 scanFound.clear();
                 scanNames.clear();
-                adapter.clear();
+                labels.clear();
                 devices.clear();
+                adapter.notifyDataSetChanged();
                 status.setText("扫描中…(12 秒;★=疑似串口透传模块)");
                 bleScanCb = new android.bluetooth.le.ScanCallback() {
                     @Override public void onScanResult(int callbackType, android.bluetooth.le.ScanResult r) {
@@ -566,9 +671,12 @@ public final class DiagFragment extends BaseTabFragment {
                         scanFound.put(mac, d);
                         scanNames.put(mac, name);
                         if (isNew) {
-                            devices.add(d);
-                            ui.post(() -> adapter.add((BLE_NAME_HINT.matcher(name + " " + mac).find() ? "★ " : "")
-                                    + (name.isEmpty() ? "(无名)" : name) + "\n" + mac + "  " + r.getRssi() + "dBm"));
+                            ui.post(() -> {
+                                devices.add(d);
+                                labels.add((BLE_NAME_HINT.matcher(name + " " + mac).find() ? "★ " : "")
+                                        + (name.isEmpty() ? "(无名)" : name) + "\n" + mac + "  " + r.getRssi() + "dBm");
+                                adapter.notifyItemInserted(labels.size() - 1);
+                            });
                         }
                     }
                     @Override public void onScanFailed(int errorCode) {
@@ -587,34 +695,17 @@ public final class DiagFragment extends BaseTabFragment {
             }
         });
 
-        list.setOnItemClickListener((parent, view, position, id2) -> {
-            if (position < 0 || position >= devices.size()) return;
-            android.bluetooth.BluetoothDevice d = devices.get(position);
-            String mac = d.getAddress();
-            String name = KIND_BLE.equals(kind[0]) ? scanNames.getOrDefault(mac, safeName(d)) : safeName(d);
-            sp.edit().putString(PREF_KIND, kind[0]).putString(PREF_MAC, mac).putString(PREF_NAME, name).apply();
+        v.findViewById(R.id.btn_sheet_done).setOnClickListener(btn -> {
+            sp.edit().putString(PREF_KIND, kind[0]).apply();
             linkKind = kind[0];
             applyUuidOverrides(svcEdit, wrEdit, ndEdit, sp);
-            EditText macEdit = requireView().findViewById(R.id.et_diag_mac);
-            macEdit.setText(mac);
+            refreshHeroMeta();
             stopBleScan(null, 0);
-            toast("已选择 " + (name.isEmpty() ? mac : name) + "(" + (KIND_BLE.equals(kind[0]) ? "BLE 透传" : "官方 VCI") + ")");
-            if (dlg[0] != null) dlg[0].dismiss();
+            sheet.dismiss();
         });
-
-        android.widget.ScrollView scroll = new android.widget.ScrollView(ctx);
-        scroll.addView(box);
-        dlg[0] = new com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
-                .setTitle("选择蓝牙模块")
-                .setView(scroll)
-                .setPositiveButton("完成", (d, w) -> {
-                    sp.edit().putString(PREF_KIND, kind[0]).apply();
-                    linkKind = kind[0];
-                    applyUuidOverrides(svcEdit, wrEdit, ndEdit, sp);
-                    stopBleScan(null, 0);
-                })
-                .setOnDismissListener(d -> stopBleScan(null, 0))
-                .show();
+        sheet.setOnDismissListener(d -> stopBleScan(null, 0));
+        sheet.setContentView(v);
+        sheet.show();
     }
 
     private void applyUuidOverrides(EditText svcEdit, EditText wrEdit, EditText ndEdit, android.content.SharedPreferences sp) {
@@ -1379,8 +1470,7 @@ public final class DiagFragment extends BaseTabFragment {
 
     private void writeMileage() {
         if (!requireLink()) return;
-        EditText kmEdit = requireView().findViewById(R.id.et_diag_km);
-        String raw = kmEdit.getText().toString().trim();
+        String raw = savedKm();
         if (raw.isEmpty()) { toast("输入里程"); return; }
         double km;
         try { km = Double.parseDouble(raw); } catch (NumberFormatException e) { toast("里程格式不对"); return; }
@@ -1615,8 +1705,7 @@ public final class DiagFragment extends BaseTabFragment {
 
     /** CAN 写里程(AE7):0309 路径(AE7-25款 实车验证;zscan 走 F2xx 工厂通道被 NRC22 防篡改拒)。 */
     private void beginAe7CanMileage() {
-        EditText kmEdit = requireView().findViewById(R.id.et_diag_km);
-        String raw = kmEdit.getText().toString().trim();
+        String raw = savedKm();
         if (raw.isEmpty()) { toast("输入里程"); return; }
         double km;
         try { km = Double.parseDouble(raw); } catch (NumberFormatException e) { toast("里程格式不对"); return; }
@@ -2049,7 +2138,7 @@ public final class DiagFragment extends BaseTabFragment {
             box.setOrientation(android.widget.LinearLayout.VERTICAL);
             int pad = (int) (16 * getResources().getDisplayMetrics().density);
             box.setPadding(pad, pad / 2, pad, 0);
-            android.widget.ProgressBar bar = new android.widget.ProgressBar(requireContext());
+            LinearProgressIndicator bar = new LinearProgressIndicator(requireContext());
             bar.setIndeterminate(true);
             box.addView(bar);
             flowStageView = new android.widget.TextView(requireContext());
@@ -2085,7 +2174,7 @@ public final class DiagFragment extends BaseTabFragment {
                 (android.os.SystemClock.elapsedRealtime() - t0) / 1000.0);
     }
 
-    /** 诊断结果区追加一条结果(线程安全,自动滚底,8KB 截断)——对齐官方 zscan 诊断界面的结果展示。 */
+    /** 诊断结果区追加一条结果(线程安全,自动展开+滚底,8KB 截断)——对齐官方 zscan 诊断界面的结果展示。 */
     private void showResult(String title, String body) {
         ui.post(() -> {
             if (!isAdded() || resultView == null) return;
@@ -2097,31 +2186,39 @@ public final class DiagFragment extends BaseTabFragment {
             String next = cur + entry;
             if (next.length() > 8000) next = next.substring(next.length() - 8000);
             resultView.setText(next);
+            if (resultBrief != null) resultBrief.setText("诊断结果：" + title + " · " + stamp);
             final android.widget.ScrollView sv = resultScroll;
-            if (sv != null) sv.post(() -> sv.fullScroll(android.view.View.FOCUS_DOWN));
+            if (sv != null) {
+                sv.setVisibility(View.VISIBLE);
+                if (resultArrow != null) resultArrow.setImageResource(R.drawable.ic_expand_less);
+                sv.post(() -> sv.fullScroll(android.view.View.FOCUS_DOWN));
+            }
         });
     }
 
     private void log(String tag, String message) {
         logger.log(tag, message);
-        ui.post(() -> {
-            if (logView != null) {
-                String cur = logView.getText().toString();
-                String line = tag + " " + message;
-                String newText = TextUtils.isEmpty(cur) || cur.equals("等待操作…") || cur.equals("(日志已清)")
-                        ? line : cur + "\n" + line;
-                if (newText.length() > 60000) newText = newText.substring(newText.length() - 60000);
-                logView.setText(newText);
-                final android.widget.ScrollView sv = logScroll;
-                if (sv != null && logAtBottom) sv.post(() -> {
-                    if (logAtBottom) sv.fullScroll(android.view.View.FOCUS_DOWN);
-                });
-            }
-        });
+        if (logPane != null) {
+            logPane.append(tag + " " + message);
+        }
     }
 
     private void setState(String s) {
         if (linkState != null) linkState.setText(s);
+        if (heroCard != null && isAdded()) {
+            int attr;
+            if (s != null && s.startsWith("已连接")) {
+                attr = com.google.android.material.R.attr.colorPrimaryContainer;
+            } else if (s != null && s.startsWith("连接中")) {
+                attr = com.google.android.material.R.attr.colorSecondaryContainer;
+            } else if (s != null && s.startsWith("连接失败")) {
+                attr = com.google.android.material.R.attr.colorErrorContainer;
+            } else {
+                attr = com.google.android.material.R.attr.colorSurfaceContainerHigh;
+            }
+            heroCard.setCardBackgroundColor(MaterialColors.getColor(heroCard, attr));
+        }
+        refreshHeroMeta();
     }
 
     private void toast(String s) {

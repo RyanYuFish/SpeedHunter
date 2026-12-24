@@ -13,6 +13,7 @@
         <item name="colorOnSurface">#231919</item>
         <item name="colorOnSurfaceVariant">#857372</item>
         <item name="colorOutline">#D0C4C3</item>
+        <item name="colorOutlineVariant">#E4D8D7</item>
         <!-- edge-to-edge：栏透明 + 窗口背景同色，避免栏位黑边 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
@@ -111,12 +112,49 @@
     </style>
 
     <!-- ===== 「压弯标定」页 ===== -->
-    <style name="CardBlock">        <item name="android:layout_width">match_parent</item>
+    <style name="CardBlock">
+        <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">14dp</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
         <item name="cardCornerRadius">24dp</item>
         <item name="cardElevation">0dp</item>
         <item name="strokeWidth">0dp</item>
+    </style>
+
+    <!-- 统一 M3 Tonal 卡片容器（全应用主卡片/分区卡共用） -->
+    <style name="M3CardSection">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="cardCornerRadius">24dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <!-- 统一 M3 描边输入框（16dp 圆角） -->
+    <style name="M3OutlinedInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
+    </style>
+
+    <!-- 统一 M3 下拉菜单框（16dp 圆角，替换原生 Spinner） -->
+    <style name="M3DropdownInput" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
+    </style>
+
+    <!-- 现代深色终端页专用主题 -->
+    <style name="AppTheme.Terminal" parent="AppTheme">
+        <item name="android:windowBackground">#111318</item>
+        <item name="android:statusBarColor">#111318</item>
+        <item name="android:navigationBarColor">#181B22</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="CardBlockTitle">

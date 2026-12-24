@@ -54,7 +54,7 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
     private static final String KEY_TAB = "main.current_tab";
 
     private static final int[] TABS = {
-            R.id.nav_ride, R.id.nav_ota, R.id.nav_wallpaper, R.id.nav_mirror, R.id.nav_diag
+            R.id.nav_ride, R.id.nav_ota, R.id.nav_harukaze, R.id.nav_mirror, R.id.nav_diag
     };
 
     private NavigationBarView navBar;
@@ -183,11 +183,16 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
             content.setLayoutParams(lp);
         }
 
+        // 转屏后清掉导航容器上残留的横向内边距（库自带的窗口边衬会在切换瞬间留下旧值）
+        bottomNavView.setPadding(0, bottomNavView.getPaddingTop(), 0, bottomNavView.getPaddingBottom());
         NavigationBarView target = wantRail
                 ? (railView instanceof NavigationBarView ? (NavigationBarView) railView : null)
                 : (bottomNavView instanceof NavigationBarView
                         ? (NavigationBarView) bottomNavView : null);
-        if (target == null || (target == navBar && wantRail == railMode)) {
+        if (target == null) {
+            return;
+        }
+        if (target == navBar && wantRail == railMode) {
             return;
         }
         if (navBar != null && navBar != target) {
@@ -195,7 +200,12 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
         }
         navBar = target;
         railMode = wantRail;
+        // 旧模式遗留的内容区底部内缩先清零，再按新模式重算
+        content.setPadding(content.getPaddingLeft(), content.getPaddingTop(),
+                content.getPaddingRight(), 0);
         if (wantRail) {
+            // 库自带的窗口边衬可能已给 rail 垫过一次顶部内边距，清零后由 applyTop 统一接管，避免叠加
+            railView.setPadding(railView.getPaddingLeft(), 0, railView.getPaddingRight(), 0);
             EdgeToEdge.applyTop(railView);
             EdgeToEdge.applyBottomAvoid(content, null);
         } else {
@@ -268,20 +278,20 @@ public final class MainActivity extends androidx.appcompat.app.AppCompatActivity
     private static Fragment newFragment(int id) {
         if (id == R.id.nav_ride) return new RideFragment();
         if (id == R.id.nav_ota) return new OtaFragment();
-        if (id == R.id.nav_wallpaper) return new WallpaperFragment();
+        if (id == R.id.nav_harukaze) return new HaruKazeFragment();
         if (id == R.id.nav_mirror) return new MirrorFragment();
         return new DiagFragment();
     }
 
     private static boolean isTab(int id) {
-        return id == R.id.nav_ride || id == R.id.nav_ota || id == R.id.nav_wallpaper
+        return id == R.id.nav_ride || id == R.id.nav_ota || id == R.id.nav_harukaze
                 || id == R.id.nav_mirror || id == R.id.nav_diag;
     }
 
     private static String tagFor(int id) {
         if (id == R.id.nav_ride) return "ride";
         if (id == R.id.nav_ota) return "ota";
-        if (id == R.id.nav_wallpaper) return "wallpaper";
+        if (id == R.id.nav_harukaze) return "harukaze";
         if (id == R.id.nav_mirror) return "mirror";
         return "diag";
     }

@@ -8,11 +8,12 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.CompoundButton;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.slider.Slider;
 
 import java.util.Locale;
 
@@ -37,7 +38,7 @@ import com.github.speedhunter.ride.RideConfig;
  */
 public final class TuneActivity extends AppCompatActivity {
 
-    private SeekBar sbMinKm, sbCumMin, sbVMin, sbSeed, sbVMax, sbCumCap, sbBrakeCalib, sbCoef;
+    private Slider sbMinKm, sbCumMin, sbVMin, sbSeed, sbVMax, sbCumCap, sbBrakeCalib, sbCoef;
     private TextView tvMinKm, tvCumMin, tvVMin, tvSeed, tvVMax, tvCumCap, tvBrakeCalib, tvCoef;
     private TextView tvState;
     private TextView tvDebugLog;
@@ -376,35 +377,27 @@ public final class TuneActivity extends AppCompatActivity {
      *                 ★ 必须与 {@link #value} / {@link #set} 的 scale 语义一致，
      *                 否则显示值和保存值会差一个数量级。
      */
-    private void bind(final SeekBar bar, final TextView label, final String fmt, final double scale) {
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar b, int progress, boolean fromUser) {
-                // ★ scale 是 double，progress / scale 的结果是 Double；
-                //   "%d" 吃 Double 会抛 IllegalFormatConversionException（实测点「恢复默认」
-                //   或拖动整数滑块必崩）。%d 的格式串走四舍五入的整数，其余走浮点。
-                double v = progress / scale;
-                label.setText(fmt.contains("%d")
-                        ? String.format(Locale.ROOT, fmt, Math.round(v))
-                        : String.format(Locale.ROOT, fmt, v));
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar b) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar b) {
-            }
-        });
+    private void bind(final Slider bar, final TextView label, final String fmt, final double scale) {
+        bar.addOnChangeListener((slider, v, fromUser) -> label.setText(fmt.contains("%d")
+                ? String.format(Locale.ROOT, fmt, Math.round(v))
+                : String.format(Locale.ROOT, fmt, v)));
     }
 
-    private double value(SeekBar bar, double scale) {
-        return bar.getProgress() / scale;
+    private double value(Slider bar, double scale) {
+        return bar.getValue();
     }
 
-    private void set(SeekBar bar, double v, double scale) {
-        bar.setProgress((int) Math.round(v * scale));
+    /** 对齐到 Slider 的步进网格并钳制进 [valueFrom, valueTo]，防非法浮点抛出 IllegalStateException。 */
+    private void set(Slider bar, double v, double scale) {
+        double from = bar.getValueFrom();
+        double to = bar.getValueTo();
+        double step = bar.getStepSize();
+        double clamped = Math.max(from, Math.min(to, v));
+        if (step > 0) {
+            clamped = from + Math.round((clamped - from) / step) * step;
+            clamped = Math.max(from, Math.min(to, clamped));
+        }
+        bar.setValue((float) clamped);
     }
 
     // ==================== 读写 ====================

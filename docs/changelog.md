@@ -1,3 +1,25 @@
+## 5.3.0 (vc176) — 2026-12-25
+
+### 接入 JeeTerm 至新 Tab「HaruKaze」；壁纸迁移；10088 切换公版密钥；全应用 Material You 与诊断动态抽屉
+
+- **底栏与导航迁移**：移除 `nav_wallpaper` / `WallpaperFragment`，将壁纸推送迁入「应用」Tab（`RideFragment` 分区 ③ `row_wallpaper_entry` → `WallpaperActivity`，补齐 `btn_back` 与 `LogPane`、`CarNet.resolveCarHost` 移出主线程）；第 3 个底栏槽位改为 `HaruKaze`（`nav_harukaze` / `HaruKazeFragment`）。
+- **10088 公开渠道与私人 SSH 严格解耦**：
+  - 彻底裁撤个人私有 10088 Ed25519 Key（源码与 APK DEX 均零残留），`HaruKazeAuthKey` 内置对齐 `HaruLink 1.2.4` / `hkd 0.9.2` 的公开版默认密钥对，支持开箱即连、可选自定义公私钥覆盖与「恢复公版默认密钥」。
+  - `SshLink` 移除硬编码个人公钥白名单，接受任意 SAF 导入的无口令 OpenSSH `ssh-ed25519` 私钥（私有目录 `0600`）；SSH 默认端口 `22`，设置页（`HaruKazeSettingsActivity`）提供 `22（默认）` / `443（自用）` 快捷 Chip 与 `1–65535` 自定义端口。
+  - 修复 `HaruKazeClient.normalizeRemotePath` / `normalizeRemoteDir` 未拒绝 `harukaze/` 外绝对路径（如 `/etc`）的边界漏洞。
+  - 保持独立 `jeeterm/` 与 `HaruLink` 仓库未修改。
+- **现代仪表文件管理与终端**：
+  - 新增 `HaruKazeFileManagerActivity`：默认 `10088 公开通道`（列目录、上传、下载、新建目录、受保护路径拦截删除），可一键切换 `SSH 全路径`（复用活动 SSH 会话，`userdata/**` 与 `/tmp/**` 原子上传、`chmod 777/755/644/600` 一键授权），支持面包屑导航与路径跳转。
+  - 新增 `HaruKazeTerminalActivity`：深炭代码主题 `#111318`，SSH PTY 优先（自动降级 exec 行模式 / ADB 5555 后备），后台独立写线程，历史命令与快捷按键条（`Ctrl-C`/`Ctrl-D`/`Tab`/`↑`/`↓`/`停止日志`/`恢复日志`/`df -h`/`ls -la`），内联安全上传。
+  - 新增 `HaruLinkKeeperService` 保链与 dump 进度通知（点击回跳 `HaruKaze` Tab），集成只读探测、全分区 7z dump 与骑行日志提取（SAF `buildDocumentUriUsingTree` 导出）。
+- **车辆诊断动态抽屉与全应用 Material You**：
+  - 重构 `DiagFragment` / `activity_diag.xml`：顶部精简 Hero 连接状态卡（随连接态切换 M3 容器色）+ 并排 `RS485 车型（AE5i/AE4 · 9 项）` 与 `CAN 车型（AE7 · 2 项）` 动态 `BottomSheetDialog` 抽屉；`选择模块` 升级为 M3 抽屉（SPP/BLE 切换 + 折叠 UUID 覆盖）；`诊断结果` 可折叠且新结果自动展开；`LogPane` 运行日志常驻填满剩余视口；`showFlowProgress` 改用 `LinearProgressIndicator`；目标里程与 MAC 持久化共享。
+  - 统一 `activity_ota.xml`、`activity_ota_settings.xml`、`activity_mirror.xml`、`activity_mirror_settings.xml`、`activity_account.xml`、`activity_tune.xml`、`activity_custom_key.xml`、`activity_wallpaper.xml` 至 M3 `M3CardSection`（24dp 圆角、0 描边）与 `SectionIconContainer`；彻底清零裸 `<EditText>`、`<SeekBar>`（全换 Material `Slider` 并对齐步进网格防崩溃）、`<Spinner>`（换 `ExposedDropdownMenu`）、`<RadioGroup>`（换 `ChipGroup`）及旧 `android.R.drawable.ic_menu_*`。
+- **验证与产物**：
+  - 静态审计：私钥残留 `0`、遗留控件 `0`、API 24+ 禁用 API `0`。
+  - 单测：`SafeUploadPolicyTest` 33/33、`HaruKazeAuthAndClientTest` 25/25（含回环 mock HKTP/1）；真实 `hkd.c`（`-DHK_PUBLIC_V1_DEFAULTS`）本机回环 E2E 全通过（AUTH + status `v1.2` + mkdir + put + list + get + delete + 核心路径保护拦截）。
+  - 产物：`release/speedhunter-v5.3.0.apk`（V2 签名，SHA-256 `2988b49ae49d62b31bd4c802526773451b3333ee75636aa428dedf572ea699c0`）。未实车验证。
+
 ## 5.2.28 (vc175) — 2026-12-07
 
 ### OTA 推送：LOG 取证与 RST 判据修正（据 2026-12-07 车端日志取证）

@@ -142,7 +142,8 @@ public final class EdgeToEdge {
             return;
         }
         try {
-            final int base = view.getPaddingTop();
+            final int base = baseOf(view, com.github.speedhunter.R.id.edge_base_pad_top,
+                    view.getPaddingTop());
             ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
                 int top = insets.getInsets(
                         WindowInsetsCompat.Type.systemBars()
@@ -192,7 +193,8 @@ public final class EdgeToEdge {
             return;
         }
         try {
-            final int base = bottomMargin(view);
+            final int base = baseOf(view, com.github.speedhunter.R.id.edge_base_margin_bottom,
+                    bottomMargin(view));
             final int[] latch = {-1};
             ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
                 int bottom = insets.getInsets(
@@ -239,7 +241,8 @@ public final class EdgeToEdge {
             if (view instanceof android.view.ViewGroup) {
                 ((android.view.ViewGroup) view).setClipToPadding(true);
             }
-            final int base = view.getPaddingBottom();
+            final int base = baseOf(view, com.github.speedhunter.R.id.edge_base_pad_bottom,
+                    view.getPaddingBottom());
             final int[] inset = new int[1];
             final Runnable apply = () -> {
                 int want = base + inset[0] + (avoid == null ? 0 : avoid.getHeight());
@@ -260,12 +263,37 @@ public final class EdgeToEdge {
                 apply.run();
                 return insets;
             });
-            if (avoid != null) {
-                avoid.getViewTreeObserver().addOnGlobalLayoutListener(apply::run);
+            // 先摘掉上一次绑定留下的布局监听，否则底栏 / rail 两套闭包会互相抢写 padding
+            Object old = view.getTag(com.github.speedhunter.R.id.edge_avoid_listener);
+            if (old instanceof Object[]) {
+                Object[] pair = (Object[]) old;
+                android.view.View oldAvoid = (android.view.View) pair[0];
+                android.view.ViewTreeObserver.OnGlobalLayoutListener l =
+                        (android.view.ViewTreeObserver.OnGlobalLayoutListener) pair[1];
+                if (oldAvoid != null && oldAvoid.getViewTreeObserver().isAlive()) {
+                    oldAvoid.getViewTreeObserver().removeOnGlobalLayoutListener(l);
+                }
+                view.setTag(com.github.speedhunter.R.id.edge_avoid_listener, null);
             }
+            if (avoid != null) {
+                android.view.ViewTreeObserver.OnGlobalLayoutListener l = apply::run;
+                avoid.getViewTreeObserver().addOnGlobalLayoutListener(l);
+                view.setTag(com.github.speedhunter.R.id.edge_avoid_listener, new Object[]{avoid, l});
+            }
+            apply.run();
             ViewCompat.requestApplyInsets(view);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** 首次绑定时记下原始值，之后重复绑定一律复用，避免转屏累加。 */
+    private static int baseOf(android.view.View view, int tagId, int current) {
+        Object t = view.getTag(tagId);
+        if (t instanceof Integer) {
+            return (Integer) t;
+        }
+        view.setTag(tagId, current);
+        return current;
     }
 
     private static int bottomMargin(android.view.View view) {

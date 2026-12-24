@@ -508,6 +508,34 @@
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
+
+                    <View style="@style/SettingDivider" />
+
+                    <!-- 仪表壁纸推送：自原底栏 Tab 迁入此二级入口 -->
+                    <LinearLayout
+                        android:id="@+id/row_wallpaper_entry"
+                        style="@style/SettingRow"
+                        android:background="?attr/selectableItemBackground">
+                        <ImageView
+                            style="@style/SettingRowIcon"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_tab_wallpaper"
+                            app:tint="?attr/colorPrimary" />
+                        <LinearLayout style="@style/SettingRowText">
+                            <TextView
+                                style="@style/SettingRowTitle"
+                                android:text="仪表壁纸推送" />
+                            <TextView
+                                style="@style/SettingRowSubtitle"
+                                android:text="裁切并推送 1024×600 主页大图 / 307×460 速度卡小图" />
+                        </LinearLayout>
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- ==================== 分区 ④ 自定义车控 ==================== -->

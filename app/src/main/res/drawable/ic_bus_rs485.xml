@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <!-- Material Symbols "cable" (RS485 总线) -->
+    <group android:translateY="960">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M200-120q-17 0-28.5-11.5T160-160v-120h-40v-160q0-17 11.5-28.5T160-480v-280q0-50 35-85t85-35q50 0 85 35t35 85v560q0 17 11.5 28.5T440-160q17 0 28.5-11.5T480-200v-560q0-50 35-85t85-35q50 0 85 35t35 85v280q17 0 28.5 11.5T760-440v160h-40v120q0 17-11.5 28.5T680-120q-17 0-28.5-11.5T640-160v-120h-40v-160q0-17 11.5-28.5T640-480v-280q0-17-11.5-28.5T600-800q-17 0-28.5 11.5T560-760v560q0 50-35 85t-85 35q-50 0-85-35t-35-85v-560q0-17-11.5-28.5T280-800q-17 0-28.5 11.5T240-760v280q17 0 28.5 11.5T280-440v160h-40v120q0 17-11.5 28.5T200-120Z" />
+    </group>
+</vector>

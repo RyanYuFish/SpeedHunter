@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- EdgeToEdge：记录视图的「原始」内边距/外边距，转屏重绑时不累加 -->
+    <item name="edge_base_pad_top" type="id" />
+    <item name="edge_base_pad_bottom" type="id" />
+    <item name="edge_base_margin_bottom" type="id" />
+    <item name="edge_avoid_listener" type="id" />
+</resources>

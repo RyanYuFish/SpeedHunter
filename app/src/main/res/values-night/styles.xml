@@ -22,6 +22,7 @@
         <item name="colorOnSurface">#F1DEDE</item>
         <item name="colorOnSurfaceVariant">#D7C1C0</item>
         <item name="colorOutline">#9F8C8B</item>
+        <item name="colorOutlineVariant">#534342</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
