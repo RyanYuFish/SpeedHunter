@@ -514,7 +514,9 @@ public final class HaruKazeFragment extends BaseTabFragment {
 
     private void renderHktpStatus(HaruKazeClient.Status st) {
         if (!isAdded()) return;
-        tvVersion.setText("v" + st.version);
+        tvVersion.setText(!st.runtimeVersion.isEmpty()
+                ? ("Runtime v" + st.runtimeVersion)
+                : ("HKTP v" + st.version));
         if (st.totalBytes > 0) {
             int pct = (int) Math.min(100, (st.usedBytes * 100L) / st.totalBytes);
             pbStorage.setProgress(pct);
@@ -555,7 +557,10 @@ public final class HaruKazeFragment extends BaseTabFragment {
                 cgInbox.addView(chip);
             }
         }
-        log("✓ 状态更新：HaruKaze v" + st.version + " · 应用 " + st.apps.size()
+        String verSummary = !st.runtimeVersion.isEmpty()
+                ? ("Runtime v" + st.runtimeVersion + " · HKTP/1 v" + st.version)
+                : ("HKTP/1 v" + st.version + "（未上报 Runtime 版本）");
+        log("✓ 状态更新：HaruKaze " + verSummary + " · 应用 " + st.apps.size()
                 + " · 收件箱 " + st.inboxFiles.size());
     }
 

@@ -103,7 +103,7 @@ public class HaruKazeAuthAndClientTest {
             int port = ss.getLocalPort();
             Thread srv = new Thread(() -> {
                 try {
-                    for (int reqIdx = 0; reqIdx < 4; reqIdx++) {
+                    for (int reqIdx = 0; reqIdx < 5; reqIdx++) {
                         try (Socket s = ss.accept()) {
                             DataInputStream in = new DataInputStream(s.getInputStream());
                             DataOutputStream out = new DataOutputStream(s.getOutputStream());
@@ -121,10 +121,30 @@ public class HaruKazeAuthAndClientTest {
                             byte[] body = new byte[len];
                             in.readFully(body);
                             String rsp;
-                            if (cmd == 0x10000011) {
-                                rsp = "{\"code\":\"1\",\"version\":\"0.9.2\",\"port\":10088,\"total_bytes\":67108864,"
+                            if (cmd == 0x10000011 && reqIdx == 0) {
+                                rsp = "{\"code\":\"1\",\"version\":\"1.2\",\"runtime_version\":\"0.9.6\",\"port\":10088,\"total_bytes\":67108864,"
                                         + "\"used_bytes\":16777216,\"avail_bytes\":50331648,"
                                         + "\"inbox\":[\"demo.hkp\"],\"registry\":{\"apps\":[{\"id\":\"DINO\",\"name\":\"Dino\",\"version\":\"1.4.0\",\"category\":\"tools\"}]}}";
+                                sendFrame(out, 2, cmd | 0x80000000, rsp.getBytes(StandardCharsets.UTF_8));
+                                continue;
+                            } else if (cmd == 0x10000011) {
+                                rsp = "{\"code\":\"1\",\"version\":\"1.2\",\"port\":10088,\"total_bytes\":67108864,"
+                                        + "\"used_bytes\":16777216,\"avail_bytes\":50331648,"
+                                        + "\"inbox\":[\"demo.hkp\"],\"registry\":{\"apps\":[]}}";
+                                sendFrame(out, 2, cmd | 0x80000000, rsp.getBytes(StandardCharsets.UTF_8));
+                                // Serve CMD_FILE_GET fallback for legacy hkd without runtime_version
+                                in.readUnsignedByte();
+                                in.readUnsignedByte();
+                                int cmd2 = in.readInt();
+                                int len2 = in.readInt();
+                                byte[] body2 = new byte[len2];
+                                in.readFully(body2);
+                                if (cmd2 != 0x10000030) throw new IOException("expected CMD_FILE_GET fallback, got " + cmd2);
+                                byte[] verBytes = "0.9.5\n".getBytes(StandardCharsets.UTF_8);
+                                String fack = "{\"code\":\"1\",\"size\":" + verBytes.length + ",\"offset\":0,\"len\":" + verBytes.length + "}";
+                                sendFrame(out, 2, cmd2 | 0x80000000, fack.getBytes(StandardCharsets.UTF_8));
+                                sendFrame(out, 0, cmd2 | 0x80000000, verBytes);
+                                continue;
                             } else if (cmd == 0x10000033) {
                                 rsp = "{\"code\":\"1\",\"entries\":[{\"n\":\"inbox\",\"d\":true,\"s\":0},{\"n\":\"apps.json\",\"d\":false,\"s\":42}]}";
                             } else if (cmd == 0x10000034) {
@@ -144,7 +164,12 @@ public class HaruKazeAuthAndClientTest {
             srv.start();
 
             HaruKazeClient.Status st = HaruKazeClient.queryStatus("127.0.0.1", port, signer, null);
-            check("0.9.2".equals(st.version) && st.apps.size() == 1 && st.inboxFiles.size() == 1, "mock status ok");
+            check("1.2".equals(st.version) && "0.9.6".equals(st.runtimeVersion)
+                    && st.apps.size() == 1 && st.inboxFiles.size() == 1, "mock status runtime_version ok");
+
+            HaruKazeClient.Status stOld = HaruKazeClient.queryStatus("127.0.0.1", port, signer, null);
+            check("1.2".equals(stOld.version) && "0.9.5".equals(stOld.runtimeVersion),
+                    "mock legacy status runtime.version fallback ok");
 
             List<HaruKazeClient.FileEntry> entries = HaruKazeClient.listDir("127.0.0.1", port, "", signer, null);
             check(entries.size() == 2 && entries.get(0).dir && "apps.json".equals(entries.get(1).name), "mock list ok");

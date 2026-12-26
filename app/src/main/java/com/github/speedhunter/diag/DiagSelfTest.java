@@ -360,6 +360,41 @@ public final class DiagSelfTest {
             sb.append("[FAIL] VCI key 链路: ").append(t.getMessage()).append('\n'); fail++;
         }
 
+        // 20) AE7 CAN1 直读泛化(参数化滤镜/全通掩码/裸8B/流控/帧提取/统计/JSONL)
+        try {
+            List<byte[]> sFb70 = ZeehoRs485Ops.canSetupCommands(ZeehoRs485Ops.CAN_FB70_RX_ID, 0xFFFF);
+            byte[] fFb70 = java.util.Arrays.copyOfRange(sFb70.get(3), 2, sFb70.get(3).length);
+            List<byte[]> sAll = ZeehoRs485Ops.canSetupCommands(0x000, 0x0000);
+            byte[] fAll = java.util.Arrays.copyOfRange(sAll.get(3), 2, sAll.get(3).length);
+            byte[] rawCcp = ZeehoRs485Ops.canRawFrame(0x100, Hex.parse("0101000000000000"));
+            byte[] fcFb70 = ZeehoRs485Ops.canFlowControl(ZeehoRs485Ops.CAN_FB70_TX_ID);
+            byte[] rxSample = Hex.parse("010000" + "07A108" + "065003003201F400" + "010608" + "1122334455667788");
+            List<CanBusProbe.CanFrame> targeted = CanBusProbe.extractCanFrames(rxSample, 0x7A1, 1000L);
+            List<CanBusProbe.CanFrame> promisc = CanBusProbe.extractCanFrames(rxSample, -1, 1000L);
+            CanBusProbe.SniffStats stats = new CanBusProbe.SniffStats();
+            stats.reset(1000L);
+            for (CanBusProbe.CanFrame cf : promisc) stats.record(cf);
+            String jsonl = promisc.isEmpty() ? "" : promisc.get(0).toJsonl();
+            boolean ok = java.util.Arrays.equals(fFb70, Hex.parse("0801000007A10000FFFF"))
+                    && java.util.Arrays.equals(fAll, Hex.parse("08010000000000000000"))
+                    && java.util.Arrays.equals(rawCcp, Hex.parse("010096" + "010008" + "0101000000000000"))
+                    && java.util.Arrays.equals(fcFb70, Hex.parse("010000" + "072108" + "3008140000000000"))
+                    && targeted.size() == 1 && targeted.get(0).canId == 0x7A1
+                    && promisc.size() == 2 && promisc.get(1).canId == 0x106
+                    && stats.totalFrames() == 2 && stats.uniqueIds() == 2
+                    && jsonl.contains("\"id\":\"0x7A1\"") && jsonl.contains("\"dlc\":8");
+            if (ok) {
+                sb.append("[PASS] AE7 CAN1 直读:参数化滤镜/裸8B/流控/帧提取/SniffStats/JSONL\n");
+                pass++;
+            } else {
+                sb.append("[FAIL] AE7 CAN1 直读: targeted=").append(targeted.size())
+                        .append(" promisc=").append(promisc.size()).append('\n');
+                fail++;
+            }
+        } catch (Throwable t) {
+            sb.append("[FAIL] AE7 CAN1 直读: ").append(t.getMessage()).append('\n'); fail++;
+        }
+
         sb.append("----------------------------------------\n");
         sb.append("结果：").append(pass).append(" 通过 / ").append(fail).append(" 失败\n");
         if (fail == 0) sb.append("协议内核就绪，可接入传输层。\n");

@@ -175,6 +175,7 @@ public final class HaruKazeClient {
 
     public static final class Status {
         public final String version;
+        public final String runtimeVersion;
         public final int port;
         public final long totalBytes;
         public final long usedBytes;
@@ -184,7 +185,13 @@ public final class HaruKazeClient {
 
         public Status(String version, int port, long totalBytes, long usedBytes, long availBytes,
                       List<String> inboxFiles, List<InstalledApp> apps) {
+            this(version, "", port, totalBytes, usedBytes, availBytes, inboxFiles, apps);
+        }
+
+        public Status(String version, String runtimeVersion, int port, long totalBytes, long usedBytes,
+                      long availBytes, List<String> inboxFiles, List<InstalledApp> apps) {
             this.version = version;
+            this.runtimeVersion = runtimeVersion == null ? "" : runtimeVersion;
             this.port = port;
             this.totalBytes = totalBytes;
             this.usedBytes = usedBytes;
@@ -510,14 +517,41 @@ public final class HaruKazeClient {
                 throw new IOException("车端返回状态异常 code=" + code + " rsp=" + rsp);
             }
             String ver = jsonString(rsp, "version");
+            String runtimeVer = sanitizeRuntimeVersion(jsonString(rsp, "runtime_version"));
+            if (runtimeVer.isEmpty()) {
+                runtimeVer = readRuntimeVersionFallback(s, deadlineAfter(RESPONSE_TIMEOUT_MS));
+            }
             int rport = (int) jsonLong(rsp, "port", port);
             long total = jsonLong(rsp, "total_bytes", 0);
             long used = jsonLong(rsp, "used_bytes", 0);
             long avail = jsonLong(rsp, "avail_bytes", 0);
             List<String> inbox = parseInboxArray(rsp);
             List<InstalledApp> apps = parseInstalledApps(rsp);
-            return new Status(ver.isEmpty() ? "0.6" : ver, rport, total, used, avail, inbox, apps);
+            return new Status(ver.isEmpty() ? "0.6" : ver, runtimeVer, rport, total, used, avail, inbox, apps);
         }
+    }
+
+    private static String readRuntimeVersionFallback(Socket s, long deadline) {
+        try {
+            byte[] req = "{\"path\":\"runtime.version\",\"offset\":0,\"max\":128}"
+                    .getBytes(StandardCharsets.UTF_8);
+            sendFrame(s, CHAN_CTRL, CMD_FILE_GET, req);
+            Map<String, String> ack = recvControlObject(s, CMD_FILE_GET, deadline);
+            if (!"\"1\"".equals(ack.get("code"))) return "";
+            long len = unsignedLongField(ack, "len");
+            if (len <= 0 || len > 128) return "";
+            byte[] data = recvFrame(s, CHAN_DATA, CMD_FILE_GET | RSP_MASK, 128, (int) len, deadline);
+            return sanitizeRuntimeVersion(new String(data, StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    private static String sanitizeRuntimeVersion(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.isEmpty() || t.length() > 32 || !t.matches("[A-Za-z0-9._-]+")) return "";
+        return t;
     }
 
     /** 通过专有端口 10088 流式推送 .hkp 并触发车端原子校验安装。 */
@@ -803,7 +837,9 @@ public final class HaruKazeClient {
             remainingReadMillis(deadline);
             sendFrame(s, CHAN_CTRL, CMD_AUTH, signature);
             Map<String, String> ack = recvControlObject(s, CMD_AUTH, deadline);
-            if (!"\"1\"".equals(ack.get("code"))) throw new IOException("HaruKaze 认证失败");
+            if (!"\"1\"".equals(ack.get("code"))) {
+                throw new IOException("HaruKaze 认证失败（车机 hkd 公钥与当前客户端密钥不匹配，请确认车端已切换公版默认密钥或导入对应公私钥）");
+            }
             authenticated = true;
             return s;
         } finally {

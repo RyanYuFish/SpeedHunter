@@ -282,17 +282,45 @@ public final class ZeehoRs485Ops {
 
     public static final int CAN_TX_ID = 0x714;
     public static final int CAN_RX_ID = 0x794;
+    public static final int CAN_FB70_TX_ID = 0x721;
+    public static final int CAN_FB70_RX_ID = 0x7A1;
+    public static final int CAN_ABS_TX_ID = 0x7E1;
+    public static final int CAN_ABS_RX_ID = 0x7E9;
 
-    /** AE7 CAN 配置: 60×4(RX 滤镜 0x794;区别于 ABS 的 07E9)+ 68 82 01/82 00。 */
-    public static List<byte[]> ae7CanSetupCommands() {
+    /** 通用 CAN 配置: 60×4(参数化 RX 滤镜 ID 与掩码;mask=0x0000 试探全通嗅探)+ 68 82 01/82 00。 */
+    public static List<byte[]> canSetupCommands(int rxId, int rxMask) {
+        if (rxId < 0 || rxId > 0x7FF) throw new IllegalArgumentException("CAN RX ID 越界: 0x" + Integer.toHexString(rxId));
+        if (rxMask < 0 || rxMask > 0xFFFF) throw new IllegalArgumentException("CAN RX mask 越界: 0x" + Integer.toHexString(rxMask));
+        byte[] filter = hex("08010000000000000000");
+        filter[4] = (byte) ((rxId >> 8) & 0xFF);
+        filter[5] = (byte) (rxId & 0xFF);
+        filter[8] = (byte) ((rxMask >> 8) & 0xFF);
+        filter[9] = (byte) (rxMask & 0xFF);
         List<byte[]> out = new ArrayList<>();
         out.add(l3(VciLink.CMD_CONFIG, hex("01246E0C020800")));
         out.add(l3(VciLink.CMD_CONFIG, hex("02246E0007A120000801")));
         out.add(l3(VciLink.CMD_CONFIG, hex("03000000C8009600000BB8")));
-        out.add(l3(VciLink.CMD_CONFIG, hex("0801000007940000FFFF")));
+        out.add(l3(VciLink.CMD_CONFIG, filter));
         out.add(l3(VciLink.CMD_RS485_WRITE, hex("8201")));
         out.add(l3(VciLink.CMD_RS485_WRITE, hex("8200")));
         return out;
+    }
+
+    /** AE7 仪表 CAN 配置: 60×4(RX 滤镜 0x794/FFFF;区别于 ABS 的 07E9)+ 68 82 01/82 00。 */
+    public static List<byte[]> ae7CanSetupCommands() {
+        return canSetupCommands(CAN_RX_ID, 0xFFFF);
+    }
+
+    /** 裸 8 字节 CAN 帧写: 01 00 96 + id(2B BE) + dlc 08 + 8B data(不加 ISO-TP PCI)。 */
+    public static byte[] canRawFrame(int id, byte[] data8) {
+        if (id < 0 || id > 0x7FF) throw new IllegalArgumentException("CAN TX ID 越界: 0x" + Integer.toHexString(id));
+        if (data8 == null || data8.length != 8) throw new IllegalArgumentException("CAN 裸帧必须 8 字节");
+        byte[] payload = new byte[11];
+        payload[0] = (byte) ((id >> 8) & 0xFF);
+        payload[1] = (byte) (id & 0xFF);
+        payload[2] = 0x08;
+        System.arraycopy(data8, 0, payload, 3, 8);
+        return concat(new byte[]{0x01, 0x00, (byte) BUS_CH_A}, payload);
     }
 
     /**
@@ -313,9 +341,16 @@ public final class ZeehoRs485Ops {
 
     public static byte[] canUds(String udsHex) { return canWrite(CAN_TX_ID, udsHex); }
 
-    /** ISO-TP 流控(官方: 01 00 00 前缀 + 0714 08 30 08 14 00…,块大小 8,ST=20ms)。 */
+    /** ISO-TP 流控(参数化 TX ID;前缀 01 00 00,块大小 8,ST=20ms)。 */
+    public static byte[] canFlowControl(int txId) {
+        if (txId < 0 || txId > 0x7FF) throw new IllegalArgumentException("CAN TX ID 越界: 0x" + Integer.toHexString(txId));
+        return concat(new byte[]{0x01, 0x00, 0x00},
+                hex(String.format("%02X%02X083008140000000000", (txId >> 8) & 0xFF, txId & 0xFF)));
+    }
+
+    /** ISO-TP 流控(仪表 0x714 官方向量)。 */
     public static byte[] canFlowControl() {
-        return concat(new byte[]{0x01, 0x00, 0x00}, hex("0714083008140000000000"));
+        return canFlowControl(CAN_TX_ID);
     }
 
     // ===== 兼容别名(DiagSelfTest 引用) =====

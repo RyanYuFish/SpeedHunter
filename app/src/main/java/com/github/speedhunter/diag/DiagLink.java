@@ -47,6 +47,11 @@ public interface DiagLink {
     /** 是否支持 VCI 内部计算的 ABS 安全 key（fff9/fff7）。透传模块恒 false。 */
     boolean supportsVciKey();
 
+    /** 是否支持 ZSCAN cmd 60/68 CAN 通道（500 kbps ISO 11898）。BLE 透传模块默认 false。 */
+    default boolean supportsCan() {
+        return false;
+    }
+
     /** 连接（含各自握手/就绪验证）。withSessionSetup=true 时 VCI 发 L3 前导、BLE 发只读总线探针。 */
     void connectAndHandshake(Context context, String mac, boolean withSessionSetup) throws IOException;
 

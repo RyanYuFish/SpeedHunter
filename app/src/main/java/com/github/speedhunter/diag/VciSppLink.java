@@ -121,6 +121,11 @@ public final class VciSppLink implements DiagLink {
         return true; // ABS fff9/fff7 key 由 VCI 内部计算
     }
 
+    @Override
+    public boolean supportsCan() {
+        return true; // 官方 ZSCAN VCI 支持 cmd 60/68 ISO 11898 CAN 500 kbps
+    }
+
     /** 组 L3 发送帧(委托 VciLink.buildFrame,纯逻辑可 JVM 测试)。 */
     public static byte[] buildL3Frame(int seq, int cmd, byte[] data) {
         return VciLink.buildFrame(seq, cmd, data);

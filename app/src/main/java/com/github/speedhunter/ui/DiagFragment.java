@@ -131,6 +131,9 @@ public final class DiagFragment extends BaseTabFragment {
     private int pendingTotal = 0;
     /** L2 fff7(VCI 计算 ABS 安全 key)最近一次结果。 */
     private volatile byte[] lastFff7Key;
+    /** 被动 CAN 嗅探旁路回调(绕过 256 槽 UDS 队列与主线程日志刷屏)。 */
+    private interface CanFrameTap { void onData(byte[] l3Data); }
+    private volatile CanFrameTap canFrameTap;
     private boolean flowBusy;
     // 写里程等长流程的进度框(m01165:主从切换后无任何进度反馈,车主无法确认成败)
     private android.app.Dialog flowProgress;
@@ -289,16 +292,30 @@ public final class DiagFragment extends BaseTabFragment {
         View v = getLayoutInflater().inflate(R.layout.sheet_diag_can, null);
         TextInputEditText kmEdit = v.findViewById(R.id.et_sheet_can_km);
         kmEdit.setText(savedKm());
+        View canBadge = v.findViewById(R.id.badge_can_vci);
+        canBadge.setVisibility(KIND_BLE.equals(linkKind) ? View.VISIBLE : View.GONE);
 
         v.findViewById(R.id.btn_diag_can_version).setOnClickListener(btn -> {
             sheet.dismiss();
+            if (!requireVciForCanOps("CAN 读版本")) return;
             runWithLink("CAN读版本", this::beginAe7CanVersion);
         });
         v.findViewById(R.id.btn_diag_can_odo).setOnClickListener(btn -> {
             String km = kmEdit.getText() == null ? "" : kmEdit.getText().toString().trim();
             saveKm(km);
             sheet.dismiss();
+            if (!requireVciForCanOps("CAN 写里程")) return;
             runWithLink("CAN写里程", this::beginAe7CanMileage);
+        });
+        v.findViewById(R.id.btn_diag_can_sniff).setOnClickListener(btn -> {
+            sheet.dismiss();
+            if (!requireVciForCanOps("CAN 总线嗅探")) return;
+            runWithLink("CAN嗅探", this::beginCanSniff);
+        });
+        v.findViewById(R.id.btn_diag_can_probe).setOnClickListener(btn -> {
+            sheet.dismiss();
+            if (!requireVciForCanOps("ECU 只读探活")) return;
+            runWithLink("CAN探活", this::beginCanEcuProbe);
         });
         sheet.setContentView(v);
         sheet.show();
@@ -447,6 +464,11 @@ public final class DiagFragment extends BaseTabFragment {
                 ui.post(() -> log("L2RX", h + (key != null ? " | ABS key=" + Hex.format(key) : "")));
             }
             @Override public void onFrame(VciLink.DataFrame f, List<byte[]> cf) {
+                CanFrameTap tap = canFrameTap;
+                if (tap != null) {
+                    if (f.data != null && f.data.length > 0) tap.onData(f.data);
+                    return;
+                }
                 synchronized (responseLock) {
                     pendingResponses.add(f);
                     pendingTotal++;
@@ -488,6 +510,15 @@ public final class DiagFragment extends BaseTabFragment {
     private boolean requireVciForKeyOps(String op) {
         if (KIND_BLE.equals(linkKind)) {
             toast(op + " 需官方 VCI:ABS 安全 key 由 VCI 内部计算,BLE 透传模块无法提供");
+            return false;
+        }
+        return true;
+    }
+
+    /** CAN 直读 / UDS 操作依赖 ZSCAN VCI cmd 60/68,BLE 透传模块不支持。 */
+    private boolean requireVciForCanOps(String op) {
+        if (KIND_BLE.equals(linkKind) || (link != null && !link.supportsCan())) {
+            toast(op + " 需官方 ZSCAN VCI:BLE 透传模块仅支持 RS485");
             return false;
         }
         return true;
@@ -1536,21 +1567,24 @@ public final class DiagFragment extends BaseTabFragment {
 
     /** 在 L3 数据帧里定位 CAN RX 头(07 94 08),返回其后数据起始偏移;无则 -1。 */
     private static int canRxOffset(byte[] d) {
-        for (int j = 0; j + 3 <= d.length; j++) {
-            if ((d[j] & 0xFF) == 0x07 && (d[j + 1] & 0xFF) == 0x94 && (d[j + 2] & 0xFF) == 0x08) return j + 3;
-        }
-        return -1;
+        return com.github.speedhunter.diag.CanBusProbe.canRxOffset(d, ZeehoRs485Ops.CAN_RX_ID);
     }
 
     /**
-     * CAN UDS 交换: 发单帧请求,等待并重组 ISO-TP 应答(SF 直取;FF→发一次流控(官方 01 00 00 前缀)→收 CF)。
-     * 返回完整 UDS 应答载荷(含服务字节,如 50 03 … / 62 F1 90 … / 7F …);7F 78 挂起顺延等待;超时 null。
-     * 等待期零额外 TX(仅 FF 时发一次流控,与官方一致)。
+     * CAN UDS 交换（仪表 0x714/0x794 默认入口）。
      */
     private byte[] canExchange(DiagLink active, String udsHex, long timeoutMs) throws Exception {
+        return canExchange(active, ZeehoRs485Ops.CAN_TX_ID, ZeehoRs485Ops.CAN_RX_ID, udsHex, timeoutMs);
+    }
+
+    /**
+     * 通用 CAN UDS 交换: 参数化 TX/RX ID,支持 SF 直取与 FF→流控→CF 多帧重组;7F 78 挂起顺延;超时 null。
+     * 等待期零额外 TX(仅 FF 时发一次流控,与官方一致);轮询间隔 20ms。
+     */
+    private byte[] canExchange(DiagLink active, int txId, int rxId, String udsHex, long timeoutMs) throws Exception {
         int scanFrom;
         synchronized (responseLock) { scanFrom = pendingTotal; }
-        active.sendBus(ZeehoRs485Ops.canUds(udsHex));
+        active.sendBus(ZeehoRs485Ops.canWrite(txId, udsHex));
         long deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs;
         byte[] ffHead = null;
         int total = 0;
@@ -1560,7 +1594,7 @@ public final class DiagFragment extends BaseTabFragment {
             synchronized (responseLock) {
                 for (int i = pendingIdx(scanFrom); i < pendingResponses.size(); i++) {
                     byte[] d = pendingResponses.get(i).data;
-                    int off = canRxOffset(d);
+                    int off = com.github.speedhunter.diag.CanBusProbe.canRxOffset(d, rxId);
                     if (off < 0 || off >= d.length) continue;
                     int b0 = d[off] & 0xFF;
                     if (ffHead == null && (b0 & 0xF0) == 0x10 && off + 1 < d.length) {
@@ -1585,7 +1619,7 @@ public final class DiagFragment extends BaseTabFragment {
                 scanFrom = pendingTotal;
             }
             if (ffHead != null && !fcSent) {
-                active.sendBus(ZeehoRs485Ops.canFlowControl());
+                active.sendBus(ZeehoRs485Ops.canFlowControl(txId));
                 fcSent = true;
             }
             if (ffHead != null && total > 0) {
@@ -1603,9 +1637,264 @@ public final class DiagFragment extends BaseTabFragment {
                     return outp;
                 }
             }
-            sleepMs(80);
+            sleepMs(20);
         }
         return null;
+    }
+
+    /** 配置 ZSCAN CAN1（500 kbps）通道与硬件滤波。 */
+    private void configureCanChannel(DiagLink active, int rxId, int rxMask) throws Exception {
+        active.sendFfaPair();
+        sleepMs(45);
+        for (byte[] cmd : ZeehoRs485Ops.canSetupCommands(rxId, rxMask)) {
+            active.send(cmd[1] & 0xFF, java.util.Arrays.copyOfRange(cmd, 2, cmd.length));
+            sleepMs(25);
+        }
+    }
+
+    /** AE7 CAN1 被动嗅探对话框（旁路回调 + 实时 ID 表 + 导出 JSONL）。 */
+    private void beginCanSniff() {
+        if (!opGate("CAN嗅探")) return;
+        View view = getLayoutInflater().inflate(R.layout.dialog_diag_can_sniff, null);
+        com.google.android.material.chip.ChipGroup modeGroup = view.findViewById(R.id.cg_can_sniff_mode);
+        View tilId = view.findViewById(R.id.til_sniff_id);
+        TextInputEditText etId = view.findViewById(R.id.et_sniff_id);
+        TextView tvStatus = view.findViewById(R.id.tv_sniff_status);
+        TextView tvTable = view.findViewById(R.id.tv_sniff_table);
+        com.google.android.material.button.MaterialButton btnToggle = view.findViewById(R.id.btn_sniff_toggle);
+        com.google.android.material.button.MaterialButton btnExport = view.findViewById(R.id.btn_sniff_export);
+
+        modeGroup.setOnCheckedStateChangeListener((g, ids) ->
+                tilId.setVisibility(ids.contains(R.id.chip_sniff_single) ? View.VISIBLE : View.GONE));
+
+        final com.github.speedhunter.diag.CanBusProbe.SniffStats stats = new com.github.speedhunter.diag.CanBusProbe.SniffStats();
+        final java.util.List<String> jsonlLines = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        final java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final DiagLink active = link;
+        final int[] maxJsonl = {20000};
+
+        final Runnable stopSniff = () -> {
+            if (!running.getAndSet(false)) return;
+            canFrameTap = null;
+            if (active != null && active.isConnected()) active.startPolling();
+            ui.post(() -> {
+                btnToggle.setText("开始嗅探");
+                btnExport.setEnabled(!jsonlLines.isEmpty());
+                tvStatus.setText("已停止 · " + stats.totalFrames() + " 帧 / " + stats.uniqueIds() + " 个 ID");
+                tvTable.setText(stats.formatSummary(40));
+            });
+            log("OP", "CAN 嗅探停止: 帧=" + stats.totalFrames() + " ID=" + stats.uniqueIds() + " 缓存=" + jsonlLines.size());
+        };
+
+        btnExport.setOnClickListener(v -> {
+            StringBuilder sb = new StringBuilder();
+            synchronized (jsonlLines) {
+                for (String line : jsonlLines) sb.append(line).append('\n');
+            }
+            String name = "speedhunter_can_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".jsonl";
+            android.net.Uri uri = DiagLogger.exportBytes(requireContext(), name, "application/json", sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            toast(uri != null ? "已导出 " + name + " (" + jsonlLines.size() + " 行)" : "导出失败");
+            if (uri != null) log("OP", "CAN 嗅探导出: " + uri);
+        });
+
+        btnToggle.setOnClickListener(v -> {
+            if (running.get()) {
+                stopSniff.run();
+                return;
+            }
+            if (active == null || !active.isConnected()) {
+                toast("VCI 未连接");
+                return;
+            }
+            int checked = modeGroup.getCheckedChipId();
+            final int mode = checked == R.id.chip_sniff_common ? 1 : (checked == R.id.chip_sniff_single ? 2 : 0);
+            int parsedSingle = 0x106;
+            if (mode == 2) {
+                String rawId = etId.getText() == null ? "" : etId.getText().toString().trim().replace("0x", "").replace("0X", "");
+                try {
+                    parsedSingle = Integer.parseInt(rawId, 16);
+                    if (parsedSingle < 0 || parsedSingle > 0x7FF) throw new NumberFormatException("range");
+                } catch (NumberFormatException e) {
+                    toast("单 ID 请输入 000–7FF 十六进制");
+                    return;
+                }
+            }
+            final int singleId = parsedSingle;
+            stats.reset(System.currentTimeMillis());
+            jsonlLines.clear();
+            btnExport.setEnabled(false);
+            btnToggle.setText("停止嗅探");
+            running.set(true);
+            active.stopPolling();
+            tvStatus.setText(mode == 0 ? "正在配置全通滤波 (0x0000)…"
+                    : (mode == 1 ? "正在轮询常用 ID (106/107/301/794/7A1/7E9)…"
+                    : String.format(java.util.Locale.US, "正在监听单 ID 0x%03X…", singleId)));
+
+            new Thread(() -> {
+                try {
+                    final int[] currentExpected = {mode == 0 ? -1 : singleId};
+                    canFrameTap = data -> {
+                        if (!running.get()) return;
+                        long now = System.currentTimeMillis();
+                        java.util.List<com.github.speedhunter.diag.CanBusProbe.CanFrame> frames =
+                                com.github.speedhunter.diag.CanBusProbe.extractCanFrames(data, currentExpected[0], now);
+                        for (com.github.speedhunter.diag.CanBusProbe.CanFrame f : frames) {
+                            stats.record(f);
+                            if (jsonlLines.size() < maxJsonl[0]) jsonlLines.add(f.toJsonl());
+                        }
+                    };
+                    if (mode == 0) {
+                        configureCanChannel(active, 0x000, 0x0000);
+                        ui.post(() -> tvStatus.setText("嗅探中 · 全通滤波 (0x0000) · 如零帧请切「常用 ID 轮询」"));
+                    } else if (mode == 2) {
+                        configureCanChannel(active, singleId, 0xFFFF);
+                        ui.post(() -> tvStatus.setText(String.format(java.util.Locale.US, "嗅探中 · 单 ID 0x%03X", singleId)));
+                    }
+                    int rrIdx = 0;
+                    long lastUi = 0;
+                    while (running.get() && active.isConnected()) {
+                        if (mode == 1) {
+                            int id = com.github.speedhunter.diag.CanBusProbe.COMMON_SNIFF_IDS[rrIdx % com.github.speedhunter.diag.CanBusProbe.COMMON_SNIFF_IDS.length];
+                            rrIdx++;
+                            currentExpected[0] = id;
+                            configureCanChannel(active, id, 0xFFFF);
+                            ui.post(() -> tvStatus.setText(String.format(java.util.Locale.US, "轮询中 · 当前滤镜 0x%03X", id)));
+                            sleepMs(600);
+                        } else {
+                            sleepMs(200);
+                        }
+                        long now = System.currentTimeMillis();
+                        if (now - lastUi >= 300) {
+                            lastUi = now;
+                            final String summary = stats.formatSummary(40);
+                            final boolean hasData = !jsonlLines.isEmpty();
+                            ui.post(() -> {
+                                tvTable.setText(summary);
+                                btnExport.setEnabled(hasData);
+                            });
+                        }
+                    }
+                } catch (Exception e) {
+                    log("ERR", "CAN 嗅探异常: " + e.getMessage());
+                    ui.post(() -> tvStatus.setText("嗅探异常: " + e.getMessage()));
+                } finally {
+                    stopSniff.run();
+                }
+            }, "diag-can-sniff").start();
+        });
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder b =
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        .setTitle("CAN1 总线嗅探（只读）")
+                        .setView(view)
+                        .setNegativeButton("关闭", (d, w) -> {
+                            stopSniff.run();
+                            if (stats.totalFrames() > 0) showResult("CAN1 嗅探摘要", stats.formatSummary(24));
+                        });
+        androidx.appcompat.app.AlertDialog dlg = b.create();
+        dlg.setOnDismissListener(d -> {
+            stopSniff.run();
+            releaseGate();
+        });
+        dlg.show();
+    }
+
+    /** 多 ECU 只读 UDS 探活 / DID 扫描（严格只发 10 03 / 22 / 10 01）。 */
+    private void beginCanEcuProbe() {
+        if (!opGate("CAN探活")) return;
+        View view = getLayoutInflater().inflate(R.layout.dialog_diag_can_probe, null);
+        com.google.android.material.chip.ChipGroup ecuGroup = view.findViewById(R.id.cg_can_probe_ecu);
+        com.google.android.material.chip.ChipGroup modeGroup = view.findViewById(R.id.cg_can_probe_mode);
+        View rowRange = view.findViewById(R.id.row_probe_range);
+        TextInputEditText etStart = view.findViewById(R.id.et_probe_did_start);
+        TextInputEditText etEnd = view.findViewById(R.id.et_probe_did_end);
+
+        modeGroup.setOnCheckedStateChangeListener((g, ids) ->
+                rowRange.setVisibility(ids.contains(R.id.chip_probe_range) ? View.VISIBLE : View.GONE));
+
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle("ECU 只读探活 / DID 扫描")
+                .setView(view)
+                .setNegativeButton("取消", (d, w) -> releaseGate())
+                .setPositiveButton("开始", (d, w) -> {
+                    int ecuChip = ecuGroup.getCheckedChipId();
+                    final com.github.speedhunter.diag.CanBusProbe.EcuPreset preset =
+                            ecuChip == R.id.chip_probe_dash ? com.github.speedhunter.diag.CanBusProbe.EcuPreset.DASH
+                                    : (ecuChip == R.id.chip_probe_abs ? com.github.speedhunter.diag.CanBusProbe.EcuPreset.ABS
+                                    : com.github.speedhunter.diag.CanBusProbe.EcuPreset.FB70);
+                    final boolean isRange = modeGroup.getCheckedChipId() == R.id.chip_probe_range;
+                    final int[] didList;
+                    if (isRange) {
+                        try {
+                            int s = Integer.parseInt(String.valueOf(etStart.getText()).trim().replace("0x", "").replace("0X", ""), 16);
+                            int e = Integer.parseInt(String.valueOf(etEnd.getText()).trim().replace("0x", "").replace("0X", ""), 16);
+                            if (s < 0 || e > 0xFFFF || e < s) throw new IllegalArgumentException("DID 范围非法");
+                            if (e - s + 1 > 64) throw new IllegalArgumentException("单次范围最多 64 个 DID");
+                            didList = new int[e - s + 1];
+                            for (int i = 0; i < didList.length; i++) didList[i] = s + i;
+                        } catch (Exception ex) {
+                            toast(ex.getMessage());
+                            releaseGate();
+                            return;
+                        }
+                    } else {
+                        didList = com.github.speedhunter.diag.CanBusProbe.SAFE_READ_DIDS;
+                    }
+                    final DiagLink active = link;
+                    showFlowProgress("CAN 只读探活 · " + preset.label,
+                            String.format(java.util.Locale.US, "① 配置滤镜 0x%03X…", preset.rxId));
+                    new Thread(() -> {
+                        StringBuilder report = new StringBuilder();
+                        report.append(preset.displayText()).append('\n');
+                        try {
+                            configureCanChannel(active, preset.rxId, 0xFFFF);
+                            active.sendBus(ZeehoRs485Ops.canWrite(preset.txId, "1001"));
+                            sleepMs(30);
+                            flowStage("② 10 03 扩展会话");
+                            byte[] ses = canExchange(active, preset.txId, preset.rxId, "1003", 1800);
+                            if (ses == null || (ses[0] & 0xFF) != 0x50) {
+                                report.append("10 03 → ").append(com.github.speedhunter.diag.CanBusProbe.formatNrc(ses)).append('\n');
+                                log("OP", "CAN 探活 " + preset.label + " 10 03 未成功: " + com.github.speedhunter.diag.CanBusProbe.formatNrc(ses));
+                            } else {
+                                report.append("10 03 → 正应答 ").append(Hex.format(ses)).append('\n');
+                                int hits = 0;
+                                for (int idx = 0; idx < didList.length; idx++) {
+                                    int did = didList[idx];
+                                    if (!active.isConnected()) break;
+                                    flowStage(String.format(java.util.Locale.US, "③ 只读 DID 0x%04X (%d/%d)", did, idx + 1, didList.length));
+                                    byte[] resp = canExchange(active, preset.txId, preset.rxId, String.format(java.util.Locale.US, "22%04X", did), 900);
+                                    if (resp != null) hits++;
+                                    if (!isRange || resp != null) {
+                                        report.append(com.github.speedhunter.diag.CanBusProbe.formatDidResult(did, resp)).append('\n');
+                                    }
+                                    sleepMs(25);
+                                }
+                                report.append("有应答 DID: ").append(hits).append('/').append(didList.length);
+                                active.sendBus(ZeehoRs485Ops.canWrite(preset.txId, "1001"));
+                            }
+                            final String out = report.toString().trim();
+                            log("OP", "CAN 只读探活完成\n" + out);
+                            ui.post(() -> {
+                                dismissFlowProgress();
+                                showResult("CAN 探活 · " + preset.label, out);
+                                if (isAdded()) new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                                        .setTitle("探活结果 · " + preset.label)
+                                        .setMessage(out)
+                                        .setPositiveButton("知道了", null).show();
+                            });
+                        } catch (Exception e) {
+                            log("ERR", "CAN 探活异常: " + e.getMessage());
+                            ui.post(() -> {
+                                dismissFlowProgress();
+                                if (isAdded()) new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                                        .setTitle("CAN 探活失败").setMessage(String.valueOf(e.getMessage()))
+                                        .setPositiveButton("知道了", null).show();
+                            });
+                        } finally {
+                            releaseGate();
+                        }
+                    }, "diag-can-probe").start();
+                }).show();
     }
 
     /** NRC 负应答 7F <sid> <code> 转人话;非 7F 返回十六进制。 */

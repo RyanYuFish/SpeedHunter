@@ -103,11 +103,17 @@ public final class DiagLogger {
         if (all == null || all.length == 0) return null;
         String name = "speedhunter_diag_"
                 + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".log";
+        return exportBytes(context, name, "text/plain", all);
+    }
+
+    /** 导出任意字节载荷到 Download/SpeedHunter（API≥29）或外部应用目录。 */
+    public static android.net.Uri exportBytes(Context context, String fileName, String mimeType, byte[] data) {
+        if (context == null || data == null || data.length == 0) return null;
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             try {
                 android.content.ContentValues cv = new android.content.ContentValues();
-                cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
-                cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain");
+                cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName);
+                cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType);
                 cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
                         android.os.Environment.DIRECTORY_DOWNLOADS + "/SpeedHunter");
                 android.net.Uri uri = context.getContentResolver().insert(
@@ -115,7 +121,7 @@ public final class DiagLogger {
                 if (uri == null) return null;
                 try (java.io.OutputStream os = context.getContentResolver().openOutputStream(uri)) {
                     if (os == null) return null;
-                    os.write(all);
+                    os.write(data);
                     os.flush();
                 }
                 return uri;
@@ -126,9 +132,9 @@ public final class DiagLogger {
         try {
             File ext = context.getExternalFilesDir(null);
             if (ext == null) return null;
-            File out = new File(ext, name);
+            File out = new File(ext, fileName);
             try (FileOutputStream fos = new FileOutputStream(out)) {
-                fos.write(all);
+                fos.write(data);
                 fos.flush();
             }
             return android.net.Uri.fromFile(out);

@@ -312,7 +312,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="AE7 · 2 项"
+                        android:text="AE7 · 4 项"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnTertiaryContainer" />
                 </LinearLayout>
